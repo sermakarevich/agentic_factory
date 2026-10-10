@@ -1,7 +1,8 @@
 Write the digest for sub-topic `$title` (`$subtopic`) from its sources.
-Every source lives in exactly one place: fresh sources under
-`research_topics/$topic/`, already-in-the-KB sources at their origin.
-Link to them there; never move or copy them.
+Every source lives in exactly one place: fresh sources as entry folders
+directly under the topic folder `$root` (`$root/<Name>/`),
+already-in-the-KB sources at their origin. Link to them there; never move
+or copy them.
 
 Your sources are the keys listed in `$source_keys`. Resolve
 each key to its url in the `fresh` list below, then to its row in the
@@ -23,7 +24,9 @@ never pending. Read nothing else.
 Already-in-the-KB sources (linked, never re-summarised): read ONLY
 `<folder>/summary.md` and `<folder>/digest.md` under the knowledge folder
 for each knowledge-relative folder in `$linked_origins` (space-separated; empty when
-none). Read nothing else.
+none). Read nothing else. Their links:
+
+$linked_table
 
 Write `$target_dir/topics/$nn-$subtopic/digest.md`
 with exactly this shape:
@@ -36,7 +39,7 @@ with exactly this shape:
 **In one sentence:** <what the sources jointly establish on this sub-topic>
 
 ## Key points
-- 5-8 bullets, each a complete claim with the source(s) behind it as [[<knowledge-relative folder>/summary|<short name>]] (e.g. [[research_topics/$topic/<Name>/summary|Short]])
+- 5-8 bullets, each a complete claim with the source(s) behind it as a wiki link taken VERBATIM from the `link` column of the tables above, with a short name after the pipe (e.g. [[$up/<Name>/summary|Short]] for a fresh source; the `link` column of the linked table for an in-KB one)
 
 ---
 ## What the sources agree on
@@ -44,7 +47,11 @@ with exactly this shape:
 ## Evidence quality
 ## Sources in this sub-topic
 | source | kind | what it contributes |
+|---|---|---|
 ```
+
+The `source` cell of that table is the same wiki link as in Key points.
+Every table you write has its `|---|` separator row right after the header.
 
 Every claim in Key points carries its source link(s). The `Sources in this
 sub-topic` table has one row per source in `$source_keys`

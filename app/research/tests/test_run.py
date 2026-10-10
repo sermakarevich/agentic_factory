@@ -17,9 +17,7 @@ from research.contract import (
 )
 from research.run import Research, ensured_target_dir, target_dir
 
-REQUEST = ResearchRequest(
-    topics=["agents"], focus="What works?", target="first-pass", topic="agents"
-)
+REQUEST = ResearchRequest(topics=["agents"], focus="What works?", root="/kb/agents")
 SUBTOPIC = Subtopic(nn="01", subtopic="agents", title="Agents", sources=["src-01"], linked=[])
 
 
@@ -55,14 +53,26 @@ def _research(**fields: Any) -> Research:
     return Research(request=REQUEST, target_dir="/kb/t", **fields)
 
 
-def test_the_run_lands_under_its_topic_in_the_root_asked_for(tmp_path: Path) -> None:
-    request = REQUEST.model_copy(update={"root": str(tmp_path)})
-    expected = tmp_path / "agents" / "research" / "first-pass"
+def test_the_run_lands_in_research_by_date_under_the_topic_folder(tmp_path: Path) -> None:
+    request = REQUEST.model_copy(update={"root": str(tmp_path / "agents")})
+    expected = tmp_path / "agents" / "research" / "2026-10-09"
 
-    assert target_dir(request) == expected
-    assert ensured_target_dir(request) == expected and expected.is_dir()
+    assert target_dir(request, "2026-10-09") == expected
+    assert ensured_target_dir(request, "2026-10-09") == expected and expected.is_dir()
     research = Research(request=request, target_dir=str(expected))
     assert research.topic_page == tmp_path / "agents" / "agents.md"
+
+
+def test_an_outcome_and_a_subtopic_are_found_by_url() -> None:
+    plan = ResearchPlan(sources=[_source("src-01")], subtopics=[SUBTOPIC], lenses=[])
+    research = _research(plan=plan, sources=[_outcome("src-01", SourceStatus.succeeded)])
+
+    found = research.outcome_of("https://example.com/src-01")
+
+    assert found is not None and found.status == SourceStatus.succeeded
+    assert research.outcome_of("https://example.com/none") is None
+    assert research.subtopic_of("https://example.com/src-01") == "agents"
+    assert research.subtopic_of("https://example.com/none") == ""
 
 
 def test_the_source_count_is_the_filed_and_the_linked() -> None:

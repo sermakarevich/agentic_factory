@@ -46,12 +46,16 @@ with workflow.unsafe.imports_passed_through():
         run_job_with_structured_output,
     )
     from temporal_agentic_factory.workflows.judge.workflow import run_judgment
+    from temporal_agentic_factory.workflows.progress import log
     from temporal_agentic_factory.workflows.research.activities import (
+        LocateRequest,
         locate_target,
         read_candidates,
+        write_ledger,
     )
 
 AGGREGATES = ("digest", "overview", "agreements", "disagreements", "open_questions")
+RUN_DATE_FORMAT = "%Y-%m-%d"
 
 
 @workflow.defn(name="research")
@@ -64,7 +68,7 @@ class ResearchWorkflow:
 
     @workflow.run
     async def run(self, request: ResearchRequest) -> ResearchedTopic:
-        research = await located(request)
+        research = await located(request, workflow.now().strftime(RUN_DATE_FORMAT))
         research = await discovered(research)
         research = await ranking(research)
         research = await assigned(research)
@@ -84,8 +88,9 @@ class ResearchWorkflow:
                 for lens in research.plan.lenses
             },
         )
+        await ledgered(research)
         index = await indexed(research)
-        status(f"done: {index.index_path}")
+        log(f"done: {index.index_path}")
         return research.researched(index.index_path)
 
 
@@ -104,19 +109,23 @@ def research_job(name: str, text: str, planning: bool = False) -> Job:
     )
 
 
-async def located(request: ResearchRequest) -> Research:
-    """The run's folder made: the run starts here."""
-    status(f"locating {request.topic}/research/{request.target}")
+async def located(request: ResearchRequest, run_date: str) -> Research:
+    """The run's folder (`<root>/research/<run date>`) made: the run starts here."""
+    log(f"locating {request.topic}/research/{run_date}")
     cfg = settings.locate_activity
     target_dir = await activity_run(
-        locate_target, request, cfg.timeout_sec, cfg.max_attempts, request.topic
+        locate_target,
+        LocateRequest(request=request, run_date=run_date),
+        cfg.timeout_sec,
+        cfg.max_attempts,
+        request.topic,
     )
     return Research(request=request, target_dir=target_dir)
 
 
 async def discovered(research: Research) -> Research:
     """The discover job states the candidates file; the file is read back."""
-    status("discovering candidates")
+    log("discovering candidates")
     job = research_job("discover", prompt("discover", research), planning=True)
     path = (await stated(job, DiscoveredPath)).candidates_path
     cfg = settings.candidates_activity
@@ -130,7 +139,7 @@ async def ranking(research: Research) -> Research:
     """One judgment per candidate not already in the knowledge base, all at
     once, then the app's order into shortlist, reserve and rejected."""
     to_judge = research.to_judge()
-    status(f"ranking {len(to_judge)} candidates")
+    log(f"ranking {len(to_judge)} candidates")
     answered = await asyncio.gather(*(judged(research, item) for item in to_judge))
     candidates = ranked(
         [*answered, *research.known()],
@@ -161,7 +170,7 @@ def plain_answer(answer: Answer) -> float | str:
 
 async def assigned(research: Research) -> Research:
     """The assign job over the ranked rows states the plan."""
-    status("assigning sources to sub-topics")
+    log("assigning sources to sub-topics")
     job = research_job("assign", prompt("assign", research), planning=True)
     return research.model_copy(update={"plan": await stated(job, ResearchPlan)})
 
@@ -170,7 +179,7 @@ async def distilled(research: Research) -> Research:
     """One child distill run per fresh source, at most `sources_at_once`
     running: each one spends several coder slots."""
     fresh = research.plan.fresh
-    status(f"distilling {len(fresh)} sources")
+    log(f"distilling {len(fresh)} sources")
     slots = asyncio.Semaphore(settings.research_workflow.sources_at_once)
 
     async def with_slot(source: PlannedSource) -> SourceOutcome:
@@ -185,14 +194,13 @@ async def distill_one(research: Research, source: PlannedSource) -> SourceOutcom
     """One child distill run, named by its url tail in the UI. A run that
     failed is a skipped ledger row with its reason, never a failed workflow;
     a cancelled one is raised."""
-    status(f"distilling {source.key}: {source.title}")
+    log(f"distilling {source.key}: {source.title}")
     row = {"key": source.key, "url": source.url, "title": source.title}
     try:
         filed = await workflow.execute_child_workflow(
             DistillWorkflow.run,
             DistillRequest(
                 url=source.url,
-                topic=research.request.topic,
                 research_target=research.target_dir,
                 root=research.request.root,
             ),
@@ -211,9 +219,19 @@ async def distill_one(research: Research, source: PlannedSource) -> SourceOutcom
     return SourceOutcome(**row, status=SourceStatus.succeeded, path=filed.path)
 
 
+async def ledgered(research: Research) -> None:
+    """The ledger written by code before the index job reads it."""
+    log("writing the ledger")
+    cfg = settings.candidates_activity
+    path = await activity_run(
+        write_ledger, research, cfg.timeout_sec, cfg.max_attempts, "sources.md"
+    )
+    log(f"ledger: {path}")
+
+
 async def indexed(research: Research) -> IndexPath:
     """The index job states the hub index it wrote."""
-    status("writing the index")
+    log("writing the index")
     return await stated(research_job("index", prompt("index", research)), IndexPath)
 
 
@@ -229,9 +247,9 @@ async def written(stage: str, prompts: dict[str, str]) -> None:
     async def one(name: str, text: str) -> None:
         await run_job_or_fail(research_job(name, text))
         done.append(name)
-        status(progress())
+        log(progress())
 
-    status(progress())
+    log(progress())
     await asyncio.gather(*(one(name, text) for name, text in prompts.items()))
 
 
@@ -256,8 +274,3 @@ async def activity_run[Result](
         retry_policy=RetryPolicy(maximum_attempts=max_attempts),
         summary=summary,
     )
-
-
-def status(line: str) -> None:
-    """The run's status line, shown on its page in the UI: where the chain is now."""
-    workflow.set_current_details(line)

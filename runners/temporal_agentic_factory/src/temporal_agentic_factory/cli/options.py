@@ -5,9 +5,22 @@ import json
 from pathlib import Path
 from typing import Any
 
+from factory_settings.vault import research_topics_dir
+
 from agentic_factory.job.submission.contract import Schema
 
-ROOT_HELP = "research_topics root for this run; default: the [vault] research_topics setting"
+ROOT_HELP = (
+    "topic folder the entries land in: an absolute path, or a topic name under the "
+    "[vault] research_topics setting"
+)
+
+
+def topic_root(value: str) -> str:
+    """The topic folder as an absolute path: `~` and relative paths resolved;
+    a bare name (`agents`) is a folder under the vault's research_topics."""
+    if "/" not in value and not value.startswith("~"):
+        return str(research_topics_dir() / value)
+    return absolute(value)
 
 
 def absolute(path: str) -> str:

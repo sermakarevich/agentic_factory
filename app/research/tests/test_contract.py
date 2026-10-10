@@ -1,10 +1,9 @@
-"""A request names slugs for its folders, a question for its focus, and takes
-its counts from settings unless told."""
+"""A request names slugs for its sub-topics, a question for its focus, the
+topic folder it lands in, and takes its counts from settings unless told."""
 
 from pathlib import Path
 
 import pytest
-from factory_settings import vault
 from pydantic import ValidationError
 
 from research.contract import Discovered, PlannedSource, ResearchPlan, ResearchRequest, Status
@@ -15,8 +14,7 @@ def _request(**overrides: object) -> ResearchRequest:
     values: dict[str, object] = {
         "topics": ["agents"],
         "focus": "What works for coding agents?",
-        "target": "first-pass",
-        "topic": "agents",
+        "root": "/kb/research_topics/agents",
     }
     values.update(overrides)
     return ResearchRequest(**values)  # type: ignore[arg-type]
@@ -28,17 +26,19 @@ def test_counts_default_from_settings() -> None:
     assert request.lenses == settings.research.lenses
 
 
-def test_the_root_defaults_to_the_research_topics_setting() -> None:
-    assert _request().root == str(vault.research_topics_dir())
+def test_the_topic_is_the_roots_basename() -> None:
+    assert _request().topic == "agents"
+    assert _request(root="~/kb/topics/evals").topic == "evals"
 
 
 def test_a_root_has_its_tilde_expanded() -> None:
     assert _request(root="~/kb/topics").root == str(Path("~/kb/topics").expanduser())
 
 
-def test_a_relative_root_is_refused() -> None:
-    with pytest.raises(ValidationError, match="absolute"):
-        _request(root="kb/topics")
+@pytest.mark.parametrize("root", ["kb/topics", ""])
+def test_a_root_is_absolute_and_required(root: str) -> None:
+    with pytest.raises(ValidationError, match="root"):
+        _request(root=root)
 
 
 def test_an_empty_topics_list_is_refused() -> None:
@@ -56,18 +56,6 @@ def test_a_topic_slug_holds_no_path(topics: list[str]) -> None:
 def test_a_focus_is_a_question(focus: str) -> None:
     with pytest.raises(ValidationError, match="focus"):
         _request(focus=focus)
-
-
-@pytest.mark.parametrize("target", ["", "has/slash", ".", ".."])
-def test_a_target_is_one_folder(target: str) -> None:
-    with pytest.raises(ValidationError, match="target"):
-        _request(target=target)
-
-
-@pytest.mark.parametrize("topic", ["Agents", "has space", "9lives", "has/slash", ""])
-def test_a_topic_is_snake_case(topic: str) -> None:
-    with pytest.raises(ValidationError, match="topic"):
-        _request(topic=topic)
 
 
 def test_a_good_request_keeps_what_it_was_given() -> None:

@@ -6,11 +6,14 @@ from string import Template
 
 from factory_settings import vault
 
-from research.contract import Lens, SourceOutcome, Status, Subtopic
+from research.contract import Lens, PlannedSource, SourceOutcome, Subtopic
+from research.ledger import UP_FROM_RUN, entry_link, ledger, origin_link
 from research.run import Research
 from research.settings.load import settings
 
 FOLDER = Path(__file__).parent
+UP_FROM_TOPICS = "../../../.."
+UP_FROM_LENSES = "../../.."
 
 
 def prompt(
@@ -25,33 +28,39 @@ def values(
     research: Research, subtopic: Subtopic | None = None, lens: Lens | None = None
 ) -> dict[str, object]:
     """Every variable any template names. With a sub-topic the fresh sources
-    and the resolution table are its own, else the whole run's."""
+    and the resolution table are its own, else the whole run's. The links
+    in the tables lead from the file the job writes: a sub-topic digest sits
+    two folders below the run folder, a lens one, the rest in it."""
     request = research.request
     plan = research.plan
     per_source = settings.research
     fresh = research.fresh_of(subtopic) if subtopic else plan.fresh
     outcomes = research.outcomes_of(subtopic) if subtopic else research.sources
+    up = UP_FROM_TOPICS if subtopic else UP_FROM_LENSES if lens else UP_FROM_RUN
     return {
         "topics": ", ".join(request.topics),
         "topic_slugs": " ".join(request.topics),
         "focus": request.focus,
-        "target": request.target,
         "topic": request.topic,
         "n_sources": request.n_sources,
         "lenses": ", ".join(request.lenses),
         "date_from": request.date_from,
         "kinds": ", ".join(request.kinds),
+        "root": request.root,
+        "topics_root": str(Path(request.root).parent),
         "target_dir": research.target_dir,
+        "run": Path(research.target_dir).name,
         "research_dir": str(vault.research_dir()),
         "investment_dir": str(vault.investment_dir()),
-        "research_topics_dir": request.root,
         "topic_page": str(research.topic_page),
         "candidates_min": request.n_sources * per_source.candidates_per_source_min,
         "candidates_max": request.n_sources * per_source.candidates_per_source_max,
         "abstract_chars": per_source.abstract_chars,
         "ranked": json.dumps(research.ranked_rows()),
-        "shortlist_table": _shortlist_table(research),
-        "source_table": _source_table(outcomes),
+        "ledger": ledger(research),
+        "source_table": _source_table(outcomes, request.root, up),
+        "linked_table": _linked_table(plan.linked),
+        "up": up,
         "fresh": json.dumps([source.model_dump() for source in fresh]),
         "linked": json.dumps([source.model_dump() for source in plan.linked]),
         "source_count": research.source_count,
@@ -66,14 +75,29 @@ def values(
     }
 
 
-def _source_table(outcomes: list[SourceOutcome]) -> str:
-    """One `| # | url | status | folder |` row per distilled source, the
-    reason in the status cell where a source was skipped."""
+def _source_table(outcomes: list[SourceOutcome], root: str, up: str) -> str:
+    """One row per distilled source: its key, url, status (the reason where
+    it was skipped), the folder it landed in and the link to it from the
+    file the job writes."""
     rows = [
-        f"| {number} | {item.url} | {_status_cell(item)} | {item.path} |"
+        f"| {number} | {item.key} | {item.url} | {_status_cell(item)} | {item.path} | "
+        f"{entry_link(item.path, root, up) if item.path else ''} |"
         for number, item in enumerate(outcomes, start=1)
     ]
-    return "\n".join(["| # | url | status | folder |", *rows])
+    header = "| # | key | url | status | folder | link |"
+    return "\n".join([header, "|---|---|---|---|---|---|", *rows])
+
+
+def _linked_table(linked: list[PlannedSource]) -> str:
+    """One row per source already in the knowledge base: never re-distilled,
+    linked where it is."""
+    rows = [
+        f"| {item.key} | {item.title} | {item.kind} | {item.subtopic} | {item.origin} | "
+        f"{origin_link(item.origin)} |"
+        for item in linked
+    ]
+    header = "| key | title | kind | sub-topic | origin | link |"
+    return "\n".join([header, "|---|---|---|---|---|---|", *rows])
 
 
 def _status_cell(outcome: SourceOutcome) -> str:
@@ -81,22 +105,6 @@ def _status_cell(outcome: SourceOutcome) -> str:
     if outcome.reason:
         return f"{outcome.status.value}: {outcome.reason}"
     return outcome.status.value
-
-
-def _shortlist_table(research: Research) -> str:
-    """The ledger rows: every ranked candidate with its score, then the
-    already-in-the-KB matches. The sub-topic column stays empty: the
-    assignment lives in the plan, not the ranking."""
-    rows = []
-    for number, item in enumerate(research.candidates, start=1):
-        if item.status == Status.in_kb or item.scores is None:
-            rows.append(f"| {number} | {item.status.value} | {item.kind} |  | {item.title} |  |")
-        else:
-            rows.append(
-                f"| {number} | {item.status.value} | {item.scores.kind} | "
-                f"{item.scores.relevance:g} | {item.title} |  |"
-            )
-    return "\n".join(["| # | status | kind | score | source | sub-topic |", *rows])
 
 
 def _rendered(folder: Path, name: str, values: dict[str, object]) -> str:

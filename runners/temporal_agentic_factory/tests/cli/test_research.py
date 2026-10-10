@@ -1,6 +1,7 @@
 """The `research` command: submit and detach, and the request built
 from its options."""
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ from typer.testing import CliRunner
 from temporal_agentic_factory.cli import research as cli
 from temporal_agentic_factory.cli.app import app
 from temporal_agentic_factory.workflows.job import search_attributes
+
+TODAY = date.today().isoformat()
 
 
 class FakeHandle:
@@ -61,19 +64,17 @@ def test_detach_prints_the_workflow_id(monkeypatch: Any) -> None:
             "agents",
             "--focus",
             "What can agents do?",
-            "--target",
-            "t1",
-            "--topic",
-            "agents",
+            "--root",
+            "/kb/research_topics/agents",
             "--detach",
         ],
     )
 
     assert result.exit_code == 0
-    assert client.kwargs["id"].startswith("research-agents-t1-")
+    assert client.kwargs["id"].startswith(f"research-agents-{TODAY}-")
     assert client.kwargs["id"] in result.output
     shown = client.kwargs["search_attributes"]
-    assert shown.get(search_attributes.NAME) == "agents/t1"
+    assert shown.get(search_attributes.NAME) == f"agents/{TODAY}"
 
 
 def test_the_request_splits_comma_lists_and_keeps_defaults(monkeypatch: Any) -> None:
@@ -87,10 +88,8 @@ def test_the_request_splits_comma_lists_and_keeps_defaults(monkeypatch: Any) -> 
             "agents,safety",
             "--focus",
             "What can agents do?",
-            "--target",
-            "t1",
-            "--topic",
-            "agents",
+            "--root",
+            "/kb/research_topics/agents",
             "--lenses",
             "tech,ai",
             "--kinds",
@@ -121,10 +120,8 @@ def test_n_sources_and_workflow_id_pass_through(monkeypatch: Any) -> None:
             "agents",
             "--focus",
             "What can agents do?",
-            "--target",
-            "t1",
-            "--topic",
-            "agents",
+            "--root",
+            "/kb/research_topics/agents",
             "--n-sources",
             "4",
             "--workflow-id",
@@ -138,16 +135,22 @@ def test_n_sources_and_workflow_id_pass_through(monkeypatch: Any) -> None:
     assert client.kwargs["id"] == "research-fixed"
 
 
-def test_the_root_defaults_to_the_setting_and_root_reaches_the_request(
+def test_a_bare_root_is_a_topic_under_the_setting_and_a_path_is_taken_as_is(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
     client = _client(monkeypatch)
-    base = ["run", "research", "agents", "--focus", "Q?", "--target", "t1", "--topic", "agents"]
+    base = ["run", "research", "agents", "--focus", "Q?"]
 
-    assert CliRunner().invoke(app, [*base, "--detach"]).exit_code == 0
-    assert _request(client).root == str(vault.research_topics_dir())
+    assert CliRunner().invoke(app, [*base, "--root", "agents", "--detach"]).exit_code == 0
+    assert _request(client).root == str(vault.research_topics_dir() / "agents")
 
     result = CliRunner().invoke(app, [*base, "--root", str(tmp_path), "--detach"])
 
     assert result.exit_code == 0
     assert _request(client).root == str(tmp_path.resolve())
+
+
+def test_the_root_is_required() -> None:
+    result = CliRunner().invoke(app, ["run", "research", "agents", "--focus", "Q?", "--detach"])
+
+    assert result.exit_code != 0 and "--root" in result.output

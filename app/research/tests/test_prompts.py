@@ -27,10 +27,9 @@ RESEARCH = Research(
     request=ResearchRequest(
         topics=["agents", "evals"],
         focus="What works for coding agents?",
-        target="first-pass",
-        topic="agents",
+        root="/kb/research_topics/agents",
     ),
-    target_dir="/kb/research_topics/agents/research/first-pass",
+    target_dir="/kb/research_topics/agents/research/2026-10-09",
     candidates=[
         Candidate(
             url="https://example.com/a",
@@ -104,7 +103,16 @@ def test_the_topic_prompt_carries_its_sources_and_the_resolution_table() -> None
     text = prompt("topic", RESEARCH, subtopic=SUBTOPIC)
 
     assert "src-01" in text and "research/Old" in text
-    assert "| 1 | https://example.com/a | succeeded | /kb/research_topics/agents/Alpha |" in text
+    assert (
+        "| 1 | src-01 | https://example.com/a | succeeded | /kb/research_topics/agents/Alpha | "
+        "[[../../../../Alpha/summary]] |" in text
+    )
+    assert "|---|---|---|---|---|---|" in text
+
+
+def test_a_lens_links_one_folder_up_and_the_run_files_two(tmp_path: Path) -> None:
+    assert "[[../../../Alpha/summary]]" in prompt("lens", RESEARCH, lens=LENS)
+    assert "[[../../Alpha/summary]]" in prompt("agreements", RESEARCH)
 
 
 def test_the_assign_prompt_carries_the_ranked_rows() -> None:
@@ -117,8 +125,11 @@ def test_the_assign_prompt_carries_the_ranked_rows() -> None:
 def test_the_index_prompt_carries_the_ledger_and_the_topic_page() -> None:
     text = prompt("index", RESEARCH)
 
-    assert "| 1 | shortlist | survey | 0.9 | Alpha |  |" in text
-    assert "kb-01" in text and "agents/agents.md" in text
+    assert (
+        "| 1 | processed | survey | 0.9 | [Alpha](https://example.com/a) | agents | "
+        "[[../../Alpha/summary]] |  |" in text
+    )
+    assert "agents/agents.md" in text and "2026-10-09" in text
 
 
 def test_the_prompts_point_at_the_root_the_run_chose(tmp_path: Path) -> None:
@@ -128,6 +139,6 @@ def test_the_prompts_point_at_the_root_the_run_chose(tmp_path: Path) -> None:
     discover = prompt("discover", research)
     agreements = prompt("agreements", research)
 
-    assert f"`{tmp_path}/*/research/*/index.md`" in discover
-    assert f"`{tmp_path}/agents/<Name>/summary.md`" in agreements
-    assert f"{tmp_path}/agents/agents.md" in prompt("index", research)
+    assert f"`{tmp_path.parent}/*/research/*/index.md`" in discover
+    assert f"`{tmp_path}/<Name>/summary.md`" in agreements
+    assert f"{tmp_path}/{tmp_path.name}.md" in prompt("index", research)

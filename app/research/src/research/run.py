@@ -19,14 +19,15 @@ from research.contract import (
 )
 
 
-def target_dir(request: ResearchRequest) -> Path:
-    """<root>/<topic>/research/<target>: the run's folder."""
-    return Path(request.root) / request.topic / "research" / request.target
+def target_dir(request: ResearchRequest, run_date: str) -> Path:
+    """<root>/research/<run date>: the run's folder. A second run on the
+    same day lands in the same folder and adds to it."""
+    return Path(request.root) / "research" / run_date
 
 
-def ensured_target_dir(request: ResearchRequest) -> Path:
+def ensured_target_dir(request: ResearchRequest, run_date: str) -> Path:
     """The run's folder, made, ready for the jobs to write into."""
-    folder = target_dir(request)
+    folder = target_dir(request, run_date)
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -45,8 +46,16 @@ class Research(BaseModel):
 
     @property
     def topic_page(self) -> Path:
-        """<root>/<topic>/<topic>.md: the page that registers the run."""
-        return Path(self.request.root) / self.request.topic / f"{self.request.topic}.md"
+        """<root>/<topic>.md: the topic's hub page, where the run is registered."""
+        return Path(self.request.root) / f"{self.request.topic}.md"
+
+    def outcome_of(self, url: str) -> SourceOutcome | None:
+        """The distill outcome of the fresh source at `url`, when it ran."""
+        return next((item for item in self.sources if item.url == url), None)
+
+    def subtopic_of(self, url: str) -> str:
+        """The sub-topic the plan assigned the source at `url` to, empty when none."""
+        return next((item.subtopic for item in self.plan.sources if item.url == url), "")
 
     @property
     def source_count(self) -> int:

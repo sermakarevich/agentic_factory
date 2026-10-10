@@ -6,18 +6,18 @@ Inputs (exact values; missing inputs cannot happen - never invent a focus):
 |---|---|
 | `topics` | $topics |
 | `focus` | $focus |
-| `target` | $target |
 | `topic` | $topic |
+| `root` | $root |
 | `n_sources` | $n_sources |
 | `lenses` | $lenses |
 | `date_from` | $date_from |
 | `kinds` | $kinds |
 
-Let `TARGET` = `$target_dir`.
-Every aggregate (`index.md`, `overview.md`, `digest.md`, `agreements.md`,
+The topic folder is `$root`: one entry folder per source directly in it
+(`$root/<Name>/`), written by the summarise runs, and this run's own
+files (`index.md`, `overview.md`, `digest.md`, `agreements.md`,
 `disagreements.md`, `open_questions.md`, `lenses/`, `topics/`,
-`sources.md`) lives under `TARGET`; source summaries stay under
-`research_topics/$topic/<Name>/`, filed by their summarise runs.
+`sources.md`, `candidates.json`) under `$target_dir`.
 
 ## 1. Collect candidates (metadata only, never full content)
 
@@ -48,9 +48,9 @@ Drop a candidate if any of these hold:
   front-matter of `$research_dir/*/index.md`,
   `$investment_dir/*/index.md`,
   `$research_dir/*/sources/*/index.md`,
-  `$research_topics_dir/*/research/*/index.md`, and
-  `$research_topics_dir/*/*/index.md`, plus the URL strings
-  in `$research_topics_dir/*/*/summary.md` (topic entries
+  `$topics_root/*/research/*/index.md`, and
+  `$topics_root/*/*/index.md`, plus the URL strings
+  in `$topics_root/*/*/summary.md` (topic entries
   whose summary carries no front-matter). A match is kept with
   `status: "in_kb"` and `origin: "<folder that matched, relative to the
   knowledge folder>"` - it is not scored again, only shortlisted for

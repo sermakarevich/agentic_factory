@@ -2,15 +2,13 @@
 the candidates the discover job writes and the ranking marks, the plan the
 assign job states, and the result the workflow returns."""
 
-import re
 from enum import StrEnum
+from pathlib import Path
 
 from factory_settings import vault
 from pydantic import BaseModel, Field, field_validator
 
 from research.settings.load import settings
-
-TOPIC_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _folder_slug(value: str, field: str) -> str:
@@ -21,16 +19,13 @@ def _folder_slug(value: str, field: str) -> str:
 
 
 class ResearchRequest(BaseModel):
-    """One focus question to research into a folder of digests."""
+    """One focus question to research into a folder of digests under one
+    topic folder: the sources as `<root>/<Name>/`, the run as
+    `<root>/research/<date>/`."""
 
     topics: list[str] = Field(description="Sub-topic slugs the sources are assigned to.")
     focus: str = Field(description="What question the research must answer, for whom.")
-    target: str = Field(description="Folder slug under <root>/<topic>/research/.")
-    topic: str = Field(description="snake_case research topic folder; must exist.")
-    root: str = Field(
-        default_factory=lambda: str(vault.research_topics_dir()),
-        description="Absolute research_topics root this run lands under.",
-    )
+    root: str = Field(description="Absolute topic folder this run lands in; must exist.")
     n_sources: int = Field(
         default_factory=lambda: settings.research.n_sources,
         description="How many sources the shortlist holds.",
@@ -60,25 +55,16 @@ class ResearchRequest(BaseModel):
             raise ValueError("focus must be non-empty")
         return focus
 
-    @field_validator("target")
-    @classmethod
-    def target_is_a_folder(cls, target: str) -> str:
-        """The target is one folder, not a path."""
-        return _folder_slug(target, "target")
-
-    @field_validator("topic")
-    @classmethod
-    def topic_is_snake_case(cls, topic: str) -> str:
-        """The topic folder is snake_case."""
-        if not TOPIC_PATTERN.match(topic):
-            raise ValueError(f"topic must be snake_case, got {topic!r}")
-        return topic
-
     @field_validator("root")
     @classmethod
     def root_is_absolute(cls, root: str) -> str:
         """The root, `~` expanded, an absolute path."""
         return vault.chosen_root(root)
+
+    @property
+    def topic(self) -> str:
+        """The topic's name: the root folder's basename."""
+        return Path(self.root).name
 
 
 class Status(StrEnum):

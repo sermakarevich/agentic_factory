@@ -1,6 +1,7 @@
 """The `af run research` command: one focus question submitted to Temporal, waited for
 by default."""
 
+from datetime import date
 from typing import Annotated
 
 import typer
@@ -8,7 +9,7 @@ from research.contract import ResearchedTopic, ResearchRequest
 
 from temporal_agentic_factory.cli.errors import run_coro
 from temporal_agentic_factory.cli.ids import new_id
-from temporal_agentic_factory.cli.options import ROOT_HELP, absolute, given, tool_list
+from temporal_agentic_factory.cli.options import ROOT_HELP, given, tool_list, topic_root
 from temporal_agentic_factory.cli.providers import refuse_unconfigured
 from temporal_agentic_factory.client import awaited, connect
 from temporal_agentic_factory.settings.load import settings
@@ -19,15 +20,13 @@ from temporal_agentic_factory.workflows.research.workflow import ResearchWorkflo
 def research(
     topics: Annotated[str, typer.Argument(help="comma-separated sub-topic slugs")],
     focus: Annotated[str, typer.Option(help="what question the research must answer, for whom")],
-    target: Annotated[str, typer.Option(help="folder slug under <root>/<topic>/research/")],
-    topic: Annotated[str, typer.Option(help="snake_case research topic folder; must exist")],
+    root: Annotated[str, typer.Option(help=ROOT_HELP + "; must exist")],
     n_sources: Annotated[
         int | None, typer.Option(help="how many sources the shortlist holds")
     ] = None,
     lenses: Annotated[str | None, typer.Option(help="comma-separated audiences")] = None,
     date_from: Annotated[str | None, typer.Option(help="ignore sources older than this")] = None,
     kinds: Annotated[str | None, typer.Option(help="comma-separated kinds")] = None,
-    root: Annotated[str | None, typer.Option(help=ROOT_HELP)] = None,
     detach: Annotated[
         bool, typer.Option("--detach", help="submit and print the workflow id without waiting")
     ] = False,
@@ -38,22 +37,21 @@ def research(
         ),
     ] = None,
 ) -> None:
-    """Submit one focus question to Temporal. Waits and prints where the run
-    landed and what it made as JSON, or with --detach prints the workflow id.
-    Options left out keep the settings defaults. Refused when a
+    """Submit one focus question to Temporal: the entries land in the topic
+    folder --root, the run's own files under <root>/research/<today>. Waits
+    and prints where the run landed and what it made as JSON, or with
+    --detach prints the workflow id. Options left out keep the settings defaults. Refused when a
     `[research_workflow]` provider has no `[providers.<name>]` table."""
     request = ResearchRequest(
         topics=tool_list(topics) or [],
         focus=focus,
-        target=target,
-        topic=topic,
+        root=topic_root(root),
         **given(
             {
                 "n_sources": n_sources,
                 "lenses": tool_list(lenses),
                 "date_from": date_from,
                 "kinds": tool_list(kinds),
-                "root": absolute(root) if root else None,
             }
         ),
     )
@@ -68,9 +66,9 @@ async def _started(
 ) -> str | ResearchedTopic:
     """The research workflow started; its id when detached, else what it
     made once it is done. The UI columns show the coder every research job
-    runs on, the name is `<topic>/<target>`; the run's summary is the focus
+    runs on, the name is `<topic>/<today>`; the run's summary is the focus
     question."""
-    name = f"{request.topic}/{request.target}"
+    name = f"{request.topic}/{date.today().isoformat()}"
     client = await connect()
     handle = await client.start_workflow(
         ResearchWorkflow.run,
