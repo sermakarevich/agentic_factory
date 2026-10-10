@@ -2,9 +2,9 @@ from datetime import UTC, datetime
 
 from temporalio.testing import ActivityEnvironment
 
-from agentic_factory.event import Event, EventKind
+from agentic_factory.event import Event, EventKind, ToolCall
 from agentic_factory.tokens import Tokens
-from temporal_agentic_factory.workflows.job.heartbeat import Heartbeat, HeartbeatCallback
+from temporal_agentic_factory.workflows.job.heartbeat import Heartbeat, HeartbeatCallback, described
 
 
 def test_last_reads_a_plain_dict_or_nothing() -> None:
@@ -40,3 +40,28 @@ async def test_callback_keeps_the_context_size_of_the_last_turn() -> None:
 
     await env.run(feed)
     assert callback.state.context_tokens == 150
+
+
+def test_the_last_event_is_described_in_a_few_words() -> None:
+    now = datetime.now(UTC)
+    assert (
+        described(Event(kind=EventKind.TOOL, at=now, name="Bash", error=True)) == "tool Bash failed"
+    )
+    calls = [ToolCall(id="1", name="Read"), ToolCall(id="2", name="Edit")]
+    assert described(Event(kind=EventKind.AI, at=now, tool_calls=calls)) == "ai -> Read, Edit"
+    assert (
+        described(Event(kind=EventKind.AI, at=now, content="  The tests\n pass "))
+        == "ai: The tests pass"
+    )
+    assert described(Event(kind=EventKind.SESSION, at=now)) == "session"
+
+
+async def test_callback_carries_the_last_event() -> None:
+    env = ActivityEnvironment()
+    callback = HeartbeatCallback()
+
+    async def feed() -> None:
+        await callback.on_event(Event(kind=EventKind.TOOL, at=datetime.now(UTC), name="Read"))
+
+    await env.run(feed)
+    assert callback.state.last == "tool Read"

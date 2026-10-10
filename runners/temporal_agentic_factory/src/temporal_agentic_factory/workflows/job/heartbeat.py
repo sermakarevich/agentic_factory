@@ -18,6 +18,11 @@ class Heartbeat(BaseModel):
     at: datetime | None = None
     events: int = 0
     context_tokens: int = Field(default=0, description="Context size of the last model turn.")
+    last: str = Field(
+        default="",
+        description="The last event in a few words (`tool Bash`, `ai: Reading the tests...`): "
+        "what the try is doing now, on its pending-activity card in the UI.",
+    )
 
     @classmethod
     def last_of_previous_try(cls, details: Sequence[Any]) -> "Heartbeat | None":
@@ -40,8 +45,24 @@ class HeartbeatCallback(JobCallback):
             at=event.at,
             events=self.state.events + 1,
             context_tokens=_context_tokens_after(self.state, event),
+            last=described(event),
         )
         activity.heartbeat(self.state)
+
+
+LAST_CHARS = 80
+
+
+def described(event: Event) -> str:
+    """The event in one short line: a tool by its name (`tool Read`, `tool Bash
+    failed`), a model turn by its tools or the start of its text, the rest by
+    its kind."""
+    if event.kind == EventKind.TOOL:
+        return f"tool {event.name}" + (" failed" if event.error else "")
+    if event.kind == EventKind.AI and event.tool_calls:
+        return "ai -> " + ", ".join(call.name for call in event.tool_calls)
+    text = " ".join(event.content.split())
+    return f"{event.kind.value}: {text[:LAST_CHARS]}" if text else event.kind.value
 
 
 def _context_tokens_after(state: Heartbeat, event: Event) -> int:

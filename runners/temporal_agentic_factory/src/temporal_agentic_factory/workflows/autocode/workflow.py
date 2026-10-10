@@ -57,6 +57,7 @@ with workflow.unsafe.imports_passed_through():
         run_job_or_fail,
         run_job_with_structured_output,
     )
+    from temporal_agentic_factory.workflows.progress import log
 
 Locked = dict[str, str]  # the sha256 of every file under tests/<feature>/, taken at red
 
@@ -86,13 +87,13 @@ class AutocodeWorkflow:
         run = await aligned(run, locked)
         run = await reviewed(run, locked)
         gate, run = await gated(run, locked)
-        status(f"done: {run.branch}, {len(run.commits)} commits")
+        log(f"done: {run.branch}, {len(run.commits)} commits")
         return run.outcome(gate)
 
 
 async def branched(run: Autocode) -> Autocode:
     """The feature branch, from a clean tree: the run starts here."""
-    status(f"branching {run.request.repo}")
+    log(f"branching {run.request.repo}")
     request = BranchRequest(
         repo=run.request.repo,
         feature=run.feature,
@@ -106,7 +107,7 @@ async def branched(run: Autocode) -> Autocode:
 
 async def requirements_written(run: Autocode) -> Autocode:
     """REQUIREMENTS.md written and its units stated in build order; committed."""
-    status("writing the requirements")
+    log("writing the requirements")
     job = autocode_job(run, "requirements", prompt("requirements", run))
     requirements, spend = await output_done(run, job, Requirements)
     run = run.model_copy(update={"requirements": requirements}).spent(spend)
@@ -117,7 +118,7 @@ async def requirements_written(run: Autocode) -> Autocode:
 async def failures_written(run: Autocode) -> Autocode:
     """One failure-case file per unit, written all at once; committed."""
     units = run.requirements.units
-    status(f"writing the failure cases of {len(units)} units")
+    log(f"writing the failure cases of {len(units)} units")
     outcomes = await asyncio.gather(
         *(
             job_done(autocode_job(run, f"failures/{unit.id}", prompt("failures", run, unit)))
@@ -132,7 +133,7 @@ async def failures_written(run: Autocode) -> Autocode:
 async def baseline_found(run: Autocode) -> Autocode:
     """The repo's commands, its test folders without the feature's own, and
     its test suite green before anything is built."""
-    status("finding the repo's commands")
+    log("finding the repo's commands")
     job = autocode_job(run, "baseline", prompt("baseline", run))
     commands, spend = await output_done(run, job, Commands)
     old = await activity_done(
@@ -155,7 +156,7 @@ async def baseline_found(run: Autocode) -> Autocode:
 
 async def scaffolded(run: Autocode) -> Autocode:
     """Every object the units need, empty; committed."""
-    status("writing the scaffold")
+    log("writing the scaffold")
     run = run.spent(
         spend_of(await job_done(autocode_job(run, "scaffold", prompt("scaffold", run))))
     )
@@ -165,7 +166,7 @@ async def scaffolded(run: Autocode) -> Autocode:
 async def tests_written(run: Autocode) -> Autocode:
     """Every unit's tests and the end-to-end ones, written all at once; committed."""
     units = run.requirements.units
-    status(f"writing the tests of {len(units)} units and the end-to-end ones")
+    log(f"writing the tests of {len(units)} units and the end-to-end ones")
     jobs = [autocode_job(run, f"tests/{unit.id}", prompt("tests", run, unit)) for unit in units]
     jobs.append(autocode_job(run, "e2e", prompt("e2e", run)))
     outcomes = await asyncio.gather(*(job_done(job) for job in jobs))
@@ -184,7 +185,7 @@ async def tests_written(run: Autocode) -> Autocode:
 async def proven_red(run: Autocode) -> Locked:
     """The tests there were still green, every new folder red before any
     code; then the feature's tests locked."""
-    status("proving the new tests red")
+    log("proving the new tests red")
     green, red = run.red_checks()
     for check in green:
         ran = await checked(run, check)
@@ -202,7 +203,7 @@ async def implemented(run: Autocode, locked: Locked) -> Autocode:
     The units of a wave share one work tree, so their commits take turns."""
     turn = asyncio.Lock()
     for wave in waves(run.requirements.units, run.requirements.parallel):
-        status(f"implementing {', '.join(unit.id for unit in wave)}")
+        log(f"implementing {', '.join(unit.id for unit in wave)}")
         built = await asyncio.gather(*(unit_built(run, unit, locked, turn) for unit in wave))
         for commit, spend in built:
             run = run.committed(commit).spent(spend)
@@ -239,7 +240,7 @@ async def unit_built(
 
 async def aligned(run: Autocode, locked: Locked) -> Autocode:
     """What the scaffold left behind removed; the full suite green; committed."""
-    status("aligning the code")
+    log("aligning the code")
     run = run.spent(spend_of(await job_done(autocode_job(run, "align", prompt("align", run)))))
     await suite_green(run, locked, "align")
     return await committed(run, "align")
@@ -249,14 +250,14 @@ async def reviewed(run: Autocode, locked: Locked) -> Autocode:
     """A review in a fresh session, on the review model; the code problems it
     finds go to a fix job in a new session, then the suite again; committed.
     Test problems are kept for the human: the tests are locked."""
-    status("reviewing the code")
+    log("reviewing the code")
     job = autocode_job(run, "review", prompt("review", run), model=run.request.review_model)
     findings, spend = await output_done(run, job, Findings)
     update = {"findings": len(findings.code), "test_findings": findings.tests}
     run = run.model_copy(update=update).spent(spend)
     if not findings.code:
         return run
-    status(f"fixing {len(findings.code)} review findings")
+    log(f"fixing {len(findings.code)} review findings")
     text = prompt("review_fix", run, findings=findings.code)
     run = run.spent(spend_of(await job_done(autocode_job(run, "review-fix", text))))
     await suite_green(run, locked, "review fix")
@@ -268,7 +269,7 @@ async def gated(run: Autocode, locked: Locked) -> tuple[Gate, Autocode]:
     and the gate again, up to `gate_attempts` fixes. Green, the last commit."""
     fixes = 0
     while True:
-        status("gate" + (f" after {fixes} fixes" if fixes else ""))
+        log("gate" + (f" after {fixes} fixes" if fixes else ""))
         runs = [await checked(run, check) for check in run.gate_checks()]
         failing = [item for item in runs if not item.green]
         if not failing:
@@ -467,8 +468,3 @@ def tail(ran: Ran) -> str:
 def failed(kind: str, message: str) -> ApplicationError:
     """The typed, final error the run stops on."""
     return ApplicationError(message, type=kind, non_retryable=True)
-
-
-def status(line: str) -> None:
-    """The run's status line, shown on its page in the UI: where the chain is now."""
-    workflow.set_current_details(line)

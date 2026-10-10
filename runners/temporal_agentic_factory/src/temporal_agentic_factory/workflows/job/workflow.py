@@ -14,7 +14,7 @@ with workflow.unsafe.imports_passed_through():
     )
 
     from agentic_factory.job.contract import Job, JobResult
-    from agentic_factory.job.outcome import JobOutcome, with_follow_up_spend
+    from agentic_factory.job.outcome import JobOutcome, verdict_of, with_follow_up_spend
     from agentic_factory.job.report.failure import failed_report
     from agentic_factory.job.submission.ask import AskedJob
     from agentic_factory.job.submission.contract import Schema
@@ -30,6 +30,7 @@ with workflow.unsafe.imports_passed_through():
         SubmissionActivity,
         SubmissionRequest,
     )
+    from temporal_agentic_factory.workflows.progress import log
 
 NOT_SUBMITTED = "the coder did not submit the structured output"
 
@@ -66,8 +67,11 @@ def _job_retry() -> RetryPolicy:
 async def with_session(job: Job) -> Job:
     """The job with a session id: made once before try 1, reused by retries."""
     if job.session_id:
+        log(f"{job.name}: session {job.session_id} reused")
         return job
-    return job.model_copy(update={"session_id": await _created_session_id(job)})
+    session_id = await _created_session_id(job)
+    log(f"{job.name}: session {session_id} made on {job.provider}/{job.model}")
+    return job.model_copy(update={"session_id": session_id})
 
 
 async def _created_session_id(job: Job) -> str:
@@ -136,6 +140,9 @@ async def run_job_here(job: Job, output_schema: Schema | None = None) -> JobOutc
     else:
         outcome = await _with_submission(asked, outcome)
     workflow.upsert_search_attributes(search_attributes.at_end(outcome))
+    log(
+        f"{job.name}: {'done' if outcome.result else 'failed'}, verdict {verdict_of(outcome).value}"
+    )
     await record_outcome(outcome, job.name)
     if output_schema is not None:
         _raise_without_output(job, outcome)
@@ -154,13 +161,22 @@ def _raise_without_output(job: Job, outcome: JobOutcome) -> None:
 async def _ran(job: Job) -> JobOutcome:
     """The job run: its result, or the failure that ended it after every
     try. Either way the runner of the last try goes to the UI."""
+    log(f"{job.name}: running on {coder_queue(job.provider)}, {job.timeout_sec} s at most")
     try:
         done = await _execute_job_activity(job)
     except ActivityError as error:
         workflow.upsert_search_attributes(search_attributes.after_job(error.identity))
-        return JobOutcome(session_id=job.session_id, failure=_failure_text(error))
+        failure = _failure_text(error)
+        log(f"{job.name}: failed for good: {failure}")
+        return JobOutcome(session_id=job.session_id, failure=failure)
     workflow.upsert_search_attributes(search_attributes.after_job(done.runner))
+    log(f"{job.name}: ran on {done.runner}, {_spend(done.result)}")
     return JobOutcome(session_id=job.session_id, result=done.result)
+
+
+def _spend(result: JobResult) -> str:
+    """`N turns, $X` for the log line; what the result knows of its own cost."""
+    return f"{result.stats.turns} turns, ${result.cost_usd:.2f}"
 
 
 async def _with_submission(asked: AskedJob, outcome: JobOutcome) -> JobOutcome:
@@ -169,8 +185,10 @@ async def _with_submission(asked: AskedJob, outcome: JobOutcome) -> JobOutcome:
     reminders' spend added."""
     submitted = await _submitted(asked.job)
     reminders = 0
-    while submitted is None and reminders < settings.job_workflow.submit_reminders:
+    at_most = settings.job_workflow.submit_reminders
+    while submitted is None and reminders < at_most:
         reminders += 1
+        log(f"{asked.job.name}: nothing submitted, reminder {reminders} of {at_most}")
         outcome = await _reminded(asked, reminders, outcome)
         submitted = await _submitted(asked.job)
     if submitted is None:
