@@ -1,0 +1,40 @@
+# Defaults of the article application. Override without editing this file:
+#   - settings.local.toml next to it (git-ignored), same layout;
+#   - environment variables AF_<TABLE>__<KEY>, e.g. AF_ARTICLE__MATERIALS_PER_SECTION=4;
+#   - a .env file in the repo root, read on start.
+
+[article]
+media = "knowledge/media"                      # where articles land as <media>/<date>-<name>/, relative to the vault's workdir
+rules = "skills/writing/article.md"            # the KB rules of how to write an article, relative to the vault's workdir
+teaching_rules = "skills/tutorial/rules.md"    # the KB teaching rules the article rules apply in full, relative to the vault's workdir
+example = "knowledge/media/2026-10-03-evals"   # a finished article folder, relative to the vault: the model of tone and shape
+candidates_min = 5                             # a research job collects at least this many materials per section
+candidates_max = 10                            # a research job collects at most this many materials per section
+abstract_chars = 1200                          # longest abstract kept per material
+materials_per_section = 3                      # graded materials kept per research section, best first
+materials_per_explain = 2                      # kept per explain section (the author's notes are the text; these are its references)
+min_relevance = 0.5                            # a material below this graded relevance (0-1) is never kept
+
+[structurer]
+provider = "claude"            # the coder that reads the sketch and states the article's structure
+model = "claude-fable-5-1"     # its model: Fable plans the article
+timeout_sec = 1800             # the structure job's own limit
+stall_sec = 600                # a job with no event for this long is killed
+
+[researcher]
+provider = "claude"     # the coder that finds materials for one section, in the KB and on the web
+model = "opus"          # its model: searching wants the stronger model
+timeout_sec = 3600      # one research job's own limit; it searches the web
+stall_sec = 600         # killed after this long with no event
+
+[linker]
+provider = "opencode"                              # the coder that writes index.md with the links per section
+model = "opencode-go/muse-spark-1.3-contributor"   # its model; "" would mean the harness default
+timeout_sec = 1800                                 # the links job's own limit
+stall_sec = 600                                    # killed after this long with no event
+
+[writer]
+provider = "claude"            # the coder that writes the article from the linked materials
+model = "claude-fable-5-1"     # its model: Fable writes the article
+timeout_sec = 7200             # the write job's own limit: it reads every material and writes 6-9k words
+stall_sec = 900                # killed after this long with no event
