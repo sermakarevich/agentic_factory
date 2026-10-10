@@ -31,5 +31,19 @@ default_model = "jev-latest"
 price_per_m_input_usd = 0.042   # what jev bills per million input tokens; output is free
 retry_after_default_sec = 60    # wait after a rate limit that names no retry-after
 
+[step.llm]
+provider = "claude"           # whose subscription answers one plain request: claude | opencode
+timeout_sec = 180             # one request to a model through its coder CLI; the step's own limit
+workdir = "~/.agentic_factory/llm"   # where the CLI runs: an empty folder, so no CLAUDE.md or AGENTS.md leaks into the call
+system_prompt = "You answer one request. Reply with the answer only: no preamble, no questions back."  # the default; a call may bring its own
+
+[step.llm.claude]
+default_model = "sonnet"
+schema_turns = 2              # a call with --json-schema needs a second turn to emit the object; a plain call gets one
+
+[step.llm.opencode]
+default_model = "opencode-go/muse-spark-1.3-contributor"
+agent = "af-llm"              # the agent defined for the call: no tools, the call's system prompt
+
 [log]
 content_width = 160           # longest event text on one log line

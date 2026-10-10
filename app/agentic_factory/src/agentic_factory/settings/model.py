@@ -41,8 +41,28 @@ class JudgeSettings(Table):
     typesafe: TypeSafeSettings
 
 
+class LlmClaudeSettings(Table):
+    default_model: str
+    schema_turns: int
+
+
+class LlmOpencodeSettings(Table):
+    default_model: str
+    agent: str
+
+
+class LlmSettings(Table):
+    provider: Literal["claude", "opencode"]
+    timeout_sec: int
+    workdir: str
+    system_prompt: str
+    claude: LlmClaudeSettings
+    opencode: LlmOpencodeSettings
+
+
 class StepSettings(Table):
     judge: JudgeSettings
+    llm: LlmSettings
 
 
 class LogSettings(Table):
