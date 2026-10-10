@@ -9,6 +9,7 @@ dependencies = [
     "distill",
     "research",
     "tutorial",
+    "article",
     "autocode",
     "dynaconf>=3.3.5",
     "temporalio>=1.8",

@@ -103,3 +103,53 @@ temporal-attributes:
 # is the dev server up?
 temporal-health:
     temporal operator cluster health --address {{temporal_ip}}:{{temporal_port}}
+
+# start Temporal, N runners and the coders process at every login (macOS LaunchAgents com.af.temporal /
+# com.af.runners): the server is restarted if it dies; the runners job waits for the server, then runs
+# `just runners N` and `just coders`
+autostart-install N="2":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    agents="$HOME/Library/LaunchAgents"; here="$(pwd)"; logs="{{runner_logs}}"
+    jst="$(command -v just)"; path="$(dirname "$jst"):$(dirname "$(command -v uv)"):$(dirname "$(command -v temporal)"):/usr/bin:/bin"
+    mkdir -p "$agents" "$logs"
+    plist() { # label, keepalive, log, command
+        cat > "$agents/$1.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>Label</key><string>$1</string>
+        <key>ProgramArguments</key><array><string>/bin/bash</string><string>-lc</string><string>$4</string></array>
+        <key>WorkingDirectory</key><string>$here</string>
+        <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME</string><key>PATH</key><string>$path</string></dict>
+        <key>RunAtLoad</key><true/>
+        <key>KeepAlive</key><$2/>
+        <key>AbandonProcessGroup</key><true/>
+        <key>ProcessType</key><string>Background</string>
+        <key>ThrottleInterval</key><integer>30</integer>
+        <key>StandardOutPath</key><string>$logs/$3</string>
+        <key>StandardErrorPath</key><string>$logs/$3</string>
+    </dict>
+    </plist>
+    PLIST
+        launchctl bootout "gui/$(id -u)/$1" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$agents/$1.plist"
+        echo "$1 loaded ($agents/$1.plist)"
+    }
+    plist com.af.temporal true temporal-launchd.log "exec '$jst' temporal-tailscale"
+    plist com.af.runners false runners-launchd.log "until temporal operator cluster health --address {{temporal_ip}}:{{temporal_port}} >/dev/null 2>&1; do sleep 5; done; '$jst' runners {{N}}; '$jst' coders"
+
+# remove the login LaunchAgents (stops the Temporal server they started; runners keep running until `just runners-stop`)
+autostart-uninstall:
+    #!/usr/bin/env bash
+    for label in com.af.runners com.af.temporal; do
+        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null && echo "$label unloaded" || true
+        rm -f "$HOME/Library/LaunchAgents/$label.plist"
+    done
+
+# are the login LaunchAgents loaded, and is the server healthy?
+autostart-status:
+    -launchctl list | grep -E 'com\.af\.(temporal|runners)' || echo "no af LaunchAgents loaded"
+    -just temporal-health
+    -pgrep -fl "[f]actory (runner|coders)"

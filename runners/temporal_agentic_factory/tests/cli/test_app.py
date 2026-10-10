@@ -15,7 +15,7 @@ from temporal_agentic_factory.cli.errors import (
 from temporal_agentic_factory.cli.ids import new_id
 from temporal_agentic_factory.settings.load import settings
 
-WORKFLOWS = ("job", "research", "distill", "tutorial", "autocode")
+WORKFLOWS = ("job", "research", "distill", "tutorial", "write_article", "autocode")
 
 
 def test_cli_lists_commands() -> None:
@@ -66,7 +66,7 @@ def test_cli_has_no_top_level_workflow_commands() -> None:
 def test_cli_offers_distill() -> None:
     result = CliRunner().invoke(app, ["run", "distill", "--help"])
     assert result.exit_code == 0
-    assert "--topic" in result.output and "--research-target" in result.output
+    assert "--root" in result.output and "--research-target" in result.output
     assert "--target-dir" in result.output
 
 

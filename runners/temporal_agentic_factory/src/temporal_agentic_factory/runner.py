@@ -11,6 +11,12 @@ from temporal_agentic_factory.client import connect
 from temporal_agentic_factory.settings.load import settings
 from temporal_agentic_factory.watchers.beads.tick import BeadsPollActivity
 from temporal_agentic_factory.watchers.beads.workflow import BeadsPollWorkflow
+from temporal_agentic_factory.workflows.article.activities import (
+    list_topics,
+    locate_article,
+    read_materials,
+)
+from temporal_agentic_factory.workflows.article.workflow import ArticleWorkflow
 from temporal_agentic_factory.workflows.autocode.activities import (
     autocode_branch,
     autocode_check,
@@ -28,7 +34,12 @@ from temporal_agentic_factory.workflows.job.session import SessionActivity
 from temporal_agentic_factory.workflows.job.submission import SubmissionActivity
 from temporal_agentic_factory.workflows.job.workflow import JobWorkflow
 from temporal_agentic_factory.workflows.judge.activity import judge
-from temporal_agentic_factory.workflows.research.activities import locate_target, read_candidates
+from temporal_agentic_factory.workflows.llm.activity import llm
+from temporal_agentic_factory.workflows.research.activities import (
+    locate_target,
+    read_candidates,
+    write_ledger,
+)
 from temporal_agentic_factory.workflows.research.workflow import ResearchWorkflow
 from temporal_agentic_factory.workflows.tutorial.activities import locate_tutorial
 from temporal_agentic_factory.workflows.tutorial.workflow import TutorialWorkflow
@@ -51,6 +62,7 @@ async def serve(identity: str) -> None:
                 DistillWorkflow,
                 ResearchWorkflow,
                 TutorialWorkflow,
+                ArticleWorkflow,
                 AutocodeWorkflow,
                 BeadsPollWorkflow,
                 CleanerWorkflow,
@@ -72,9 +84,14 @@ def _activities(store: Store) -> list[Callable[..., Any]]:
         fetch_source,
         verify_entry,
         judge,
+        llm,
         locate_target,
         read_candidates,
+        write_ledger,
         locate_tutorial,
+        list_topics,
+        locate_article,
+        read_materials,
         autocode_branch,
         autocode_commit,
         autocode_check,

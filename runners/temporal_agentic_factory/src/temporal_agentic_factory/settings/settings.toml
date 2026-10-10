@@ -7,7 +7,7 @@ task_queue = "agentic-factory"  # the queue the runner polls and the cli starts 
 max_concurrent_activities = 20   # quick activities (session, submission, record, fetch, ...) at once; coder runs live in `af coders`
 
 [providers.claude]
-max_concurrent = 1   # claude coder runs at once on this machine
+max_concurrent = 2   # claude coder runs at once on this machine
 
 [providers.opencode]
 max_concurrent = 5   # opencode coder runs at once on this machine
@@ -43,6 +43,10 @@ max_attempts = 5    # tries before the workflow fails
 [judge_activity]
 close_margin_sec = 30   # start-to-close = the judgment's timeout_sec + this; the step's own timeout fires first
 max_attempts = 3        # tries of the judge step before the workflow gives it up
+
+[llm_activity]
+close_margin_sec = 30   # start-to-close = the call's timeout_sec + this; the step's own timeout fires first
+max_attempts = 3        # tries of the llm step before the workflow gives it up
 
 [distill_workflow]
 provider = "opencode"                              # the coder every distill job runs on
@@ -107,6 +111,17 @@ max_attempts = 3    # tries before the workflow fails; a missing file is final a
 [tutorial_locate_activity]
 timeout_sec = 30    # checking the tutorial's folder name and making its specs/ folder
 max_attempts = 3    # tries before the workflow fails; a bad name or a folder in use is final anyway
+
+[article_workflow]
+sources_at_once = 3  # child distill runs one article runs at once; each spends several coder slots
+
+[article_locate_activity]
+timeout_sec = 30    # validating the topic, making the article's folder and writing its sketch
+max_attempts = 3    # tries before the workflow fails; a bad topic or a folder in use is final anyway
+
+[article_materials_activity]
+timeout_sec = 30    # reading one JSON file a research job wrote
+max_attempts = 3    # tries before the workflow fails; a missing file is final anyway
 
 [autocode_activity]
 close_margin_sec = 30  # an activity's start-to-close: the autocode app's git or command timeout plus this

@@ -52,6 +52,10 @@ class JudgeActivitySettings(Table):
     max_attempts: int
 
 
+class LlmActivitySettings(JudgeActivitySettings):
+    """The same two knobs as the judge's: both are one short call."""
+
+
 class RecordActivitySettings(Table):
     timeout_sec: int
     max_attempts: int
@@ -126,6 +130,10 @@ class CandidatesActivitySettings(Table):
     max_attempts: int
 
 
+class ArticleWorkflowSettings(Table):
+    sources_at_once: int
+
+
 class AutocodeActivitySettings(Table):
     close_margin_sec: int
     files_timeout_sec: int
@@ -142,6 +150,7 @@ class Settings(Table):
     job_workflow: JobWorkflowSettings
     submission_activity: SubmissionActivitySettings
     judge_activity: JudgeActivitySettings
+    llm_activity: LlmActivitySettings
     record_activity: RecordActivitySettings
     distill_workflow: DistillWorkflowSettings
     fetch_activity: FetchActivitySettings
@@ -153,4 +162,7 @@ class Settings(Table):
     locate_activity: LocateActivitySettings
     candidates_activity: CandidatesActivitySettings
     tutorial_locate_activity: LocateActivitySettings
+    article_workflow: ArticleWorkflowSettings
+    article_locate_activity: LocateActivitySettings
+    article_materials_activity: CandidatesActivitySettings
     autocode_activity: AutocodeActivitySettings

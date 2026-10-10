@@ -3,7 +3,7 @@ set positional-arguments
 # agentic_factory — monorepo commands. Run `just` to list them.
 # Each package has its own justfile; these recipes fan out to them.
 
-packages := "common/factory_settings common/factory_store app/agentic_factory app/distill app/research app/tutorial app/autocode runners/temporal_agentic_factory"
+packages := "common/factory_settings common/factory_store app/agentic_factory app/distill app/research app/tutorial app/article app/autocode runners/temporal_agentic_factory"
 
 # default: show available recipes
 default:
@@ -32,6 +32,16 @@ temporal-install:
 # start the local Temporal dev server (gRPC 127.0.0.1:7233, UI :8233, history in a SQLite file)
 temporal:
     just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory temporal
+
+# start Temporal + N runners + coders at every login (macOS LaunchAgents), remove them, or show their state
+autostart-install N="2":
+    just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory autostart-install {{N}}
+
+autostart-uninstall:
+    just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory autostart-uninstall
+
+autostart-status:
+    just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory autostart-status
 
 # the dev server with its UI shared on the tailnet
 temporal-tailscale:

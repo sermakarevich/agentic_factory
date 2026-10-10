@@ -10,6 +10,7 @@ from temporal_agentic_factory.cli.beads.app import beads_app
 from temporal_agentic_factory.cli.cleaner import cleaner_app
 from temporal_agentic_factory.cli.coders import coders
 from temporal_agentic_factory.cli.errors import run_coro
+from temporal_agentic_factory.cli.llm import llm
 from temporal_agentic_factory.cli.output import output_app
 from temporal_agentic_factory.cli.run import run_app
 from temporal_agentic_factory.client import connect
@@ -54,6 +55,7 @@ async def _registered_attributes() -> list[str]:
 
 
 app.command()(coders)
+app.command()(llm)
 app.command(name="status")(workflows.status)
 app.command(name="describe")(workflows.status)
 app.command(name="result")(workflows.result)

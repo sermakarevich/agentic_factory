@@ -8,3 +8,4 @@ dist/
 *.egg-info/
 .env
 settings.local.toml
+.DS_Store
