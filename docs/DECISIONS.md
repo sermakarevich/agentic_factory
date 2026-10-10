@@ -890,6 +890,28 @@ sources one module per kind** (Oct 1).
   the settings value read when the runner starts as the only root (one
   runner, one place for every run) and moving the job workdir with the root
   (the jobs read the rest of the knowledge base from the repo).
+- **One path per run: the topic folder** (2026-10-09). A research run is
+  given one path, `--root`, the topic folder (absolute, or a bare name
+  under `[vault] research_topics`; it must exist). The run's own files land
+  at `<root>/research/<run date>/`, every entry it distills lands directly
+  at `<root>/<Name>/`, and a plain distill run with `--root` lands there
+  too; the file job only lists the entry in the topic page, nothing is
+  moved. Before, three values (`root`, `topic`, `target`) were stacked into
+  `<root>/<topic>/research/<target>/`, entries were staged under
+  `knowledge/research/<Name>` and moved, and the ledger was a job's table.
+  The ledger (`sources.md`) is now written by code (`research/ledger.py`,
+  the `write_ledger` activity) with the separator row, the folder and
+  origin columns of the KB recipe and links resolved for the run folder's
+  depth; the prompts get every table with its separator and every entry
+  link already relative to the file the job writes. Why: the three-level
+  path was a workflow invention, not the KB recipe's idea; the handwritten
+  tables lacked separators (they did not render), the ledger lost two
+  columns, the index pasted absolute paths and the digests wrote links
+  relative to neither the vault nor the folder. Rejected: keeping `target`
+  as a name chosen per run (the date names the run and a same-day rerun
+  merges into the same ledger) and a root per entry family under the
+  topic (one folder of entries, listed in one topic page, is what the
+  recipe asks for).
 - **A tutorial's root is chosen per run too** (Oct 2). `af run tutorial
   --root <path>` lands it as `<root>/<name>/`, the same idea as research's
   `--root`; left out, the vault's `knowledge/tutorials`. The jobs still run in

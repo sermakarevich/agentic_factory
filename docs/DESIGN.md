@@ -8,7 +8,7 @@ that drives coder CLIs, the abstractions below, and the artifacts.
 
 | # | Name | Meaning | Temporal shape |
 |---|------|---------|----------------|
-| 0 | **step** | one structured-output request to a model (needs an API key); its second kind, the **judge step**, asks typed questions over a state and gets probabilities back | short activity |
+| 0 | **step** | one request to a model outside a coder: the **llm step** sends one prompt (no tools, no session) and gets text or a JSON object back over the coder CLIs' subscriptions; the **judge step** asks typed questions over a state and gets probabilities back (needs an API key) | short activity |
 | 1 | **job** | one headless harness run (`claude -p`, `codex`, `opencode`); cheap tokens via subscription | long activity with heartbeats |
 | 2 | **workflow** | jobs and steps composed: a job, a step that shapes its output, another job; Python around them (worktree, bead status); static or dynamic fan-out | workflow made of activities |
 | 4 | **watcher** | monitors a state (beads, X) and starts workflows | long-running workflow with a timer loop; deterministic run ids |
@@ -302,17 +302,17 @@ roles share (`runner.py`, `coders.py`, `other_coders.py`, `client.py`, `identity
   override, then app settings.
 - `af run <workflow> ...` is the one verb that starts a workflow
   (`cli/run.py`, the only place the workflows are listed): `job`, `research`,
-  `distill`, `tutorial`, `autocode`. `af run` and `af run --help` list them
+  `distill`, `tutorial`, `write_article`, `autocode`. `af run` and `af run --help` list them
   with one line each, the shell completes their names, and a name it does
   not know fails with
-  `unknown workflow 'x'; choose from: job, research, distill, tutorial, autocode`
+  `unknown workflow 'x'; choose from: job, research, distill, tutorial, write_article, autocode`
   (plus `to run a job: af run job "<prompt>"` when it looks like a prompt).
 - `factory run job PROMPT [--workdir] [--provider] [--model] [--timeout-sec]
   [--stall-sec] [--context-limit-tokens] [--tools]` starts one job and
   waits; `just run` at the root. A provider with no `[providers.<name>]`
   table is refused at start (`cli/providers.py`): nothing would poll its
   coder queue, so the job would wait forever. The workdir is made absolute by the CLI and
-  created by the job engine. `factory run distill URL [--topic]
+  created by the job engine. `factory run distill URL [--root]
   [--chunk-chars] [--research-target] [--target-dir]` starts the distill
   workflow and waits. `factory runner` polls.
 - Workflow ids are readable (`cli/ids.py`, one function):
@@ -502,7 +502,7 @@ Nothing calls a model after the coder.
 The first workflow with a chain of jobs, ported from fleet's summarise
 flow: one source (YouTube, X, PDF, arXiv, article, GitHub repo) becomes a
 knowledge-base entry (summary, digest, wiki pages, explainer, questions,
-critical thinking, index) in the vault at `~/.ai`.
+critical thinking, a draft X post, index) in the vault at `~/.ai`.
 
 It is split in two places, by the rule that a runner holds no domain
 logic:
@@ -528,26 +528,33 @@ logic:
   mapped to a retryable `ApplicationError` only when it says `transient`;
   `verify_entry`: the app's check on a thread), `workflows/distill/workflow.py`
   (`DistillWorkflow`, type name `distill`) and the
-  `cli/distill.py` command `factory run distill URL [--topic] [--chunk-chars] [--research-target]
-  [--target-dir] [--root]` command.
+  `cli/distill.py` command `factory run distill URL [--root] [--chunk-chars] [--research-target]
+  [--target-dir]` command.
 
 The workflow orders the app's steps: fetch (activity, under
 `<fetch.work_root>/<workflow id>`), plan (a job with structured output,
 validated as `EntryPlan`: the entry folder, slug, title, type), one wiki
 job per chunk at once, digest and summary at once, explainer, questions
-and critical thinking at once, then the index job followed by the verify
+and critical thinking at once, then the X post (`x_post.md`: a post about
+the source in the author's voice, learnt from their own posts under `[post]
+x_posts`; a hook, the author's take drawn from the critical thinking, the
+facts that carry it from the summary and digest, a question; no link in
+the post, the link in a self-reply, a 280-character post plus a long
+version of at most `[post] max_chars`, the format rules taken from the KB
+topic `x_audience_growth`, for the author to review and post by hand), then the index job followed by the verify
 activity; the verifier's problems go back into the next index job's
 prompt, up to `distill_workflow.index_attempts` runs, after which the
-workflow fails with `EntryNotVerified`. With a topic, a last job moves
-the entry under it and states the final path (`FiledEntry`). With a
-`target_dir` (CLI `--target-dir`, made absolute) the plan job skips the
-routing rules and writes the entry into that folder as is; the request
-refuses a target dir together with a topic, since the topic would move the
-entry away again. The topic is a folder under the request's `root` (`--root`,
-absolute, default the `[vault] research_topics` setting): the fetch checks it
-there (`validate_topic(topic, root)`, whose error names the root) and the file
-job moves the entry to `<root>/<topic>/<Name>/`; a run with no topic is
-unchanged, its research and investment folders stay the settings ones. Every job
+workflow fails with `EntryNotVerified`. The entry's home is one of three:
+with a `root` (CLI `--root`: an absolute topic folder, or a bare topic name
+under the `[vault] research_topics` setting) the plan job puts the entry
+directly at `<root>/<Name>/` and a last job, `file`, lists it in the topic
+page `<root>/<topic>.md` and states the final path (`FiledEntry`); nothing
+is moved. With a `target_dir` (CLI `--target-dir`, made absolute) the plan
+job writes the entry into that folder as is; the request refuses a target
+dir together with a root (two homes). With neither, the plan job derives
+the shelf (the settings' research and investment folders). The root must
+exist: the fetch refuses a missing topic folder, as the research run's
+locate activity does. Every job
 is built by `distill_job(name, prompt)`: the coder, model and limits of the
 runner's `distill_workflow` table, in the vault, named `plan`, `wiki/3`,
 `digest`, `index/2` and so on. A job that failed for
@@ -569,10 +576,19 @@ readable, all Temporal features, none of them history-changing:
   fetch, the entry slug for the verifier, the question names for a judge.
 - A job that failed for good fails the workflow as `JobFailed` with the
   name in front: `wiki/3: Stalled: no output for 600 s`.
-- The workflow keeps a **status line** (`workflow.set_current_details`)
-  on the run page: `wiki pages: 3 of 9 written; running: wiki/4, wiki/5`,
-  `index: verifying, attempt 2 of 3`, `done: /path`. It is workflow
-  metadata, not history, so it costs nothing on replay.
+- The workflow keeps a **progress log** on the run page
+  (`workflows/progress.py`: `log(line)` appends a line stamped with the
+  workflow's time to `workflow.set_current_details`, the last 80 kept):
+  `- 10:41:07 fetching https://...`, `- 10:41:30 wiki pages: 3 of 9
+  written; running: wiki/4, wiki/5`, `- 10:52:10 done: /path`. Every
+  workflow writes to it, the job workflow too (session made, running on
+  which queue, which runner and spend, reminders, failure, verdict). It
+  is workflow metadata, not history, so it costs nothing on replay; the
+  runner's own logging (`workflow.logger`, `activity.logger`) goes to
+  stdout, never to the UI.
+- A running try shows its **last event** on its pending-activity card:
+  the heartbeat carries `last` (`tool Bash`, `ai -> Read, Edit`, `ai: the
+  first words of the text`) besides the event count and context size.
 - The run itself has a **static summary** at start: the source URL of a
   distill run, the job's name of a `factory run job --name`.
 
@@ -583,14 +599,17 @@ readable, all Temporal features, none of them history-changing:
 ## The research workflow
 
 The second workflow with a chain of jobs, ported from fleet's research
-flow: a focus question becomes a folder of digests in the vault at
-`<root>/<topic>/research/<target>/`. The root is the request's `root`
-(`--root`, `~` expanded, refused unless absolute); left out it is the
-`[vault] research_topics` setting, as read where the request is made. The
-run's folder, its topic page, the `$research_topics_dir` the prompts carry
-(discover's "already in the KB" globs, agreements, disagreements) and the
-topic check all use it, and every child distill run gets the same root.
-The jobs still run in the knowledge-base repo (`vault.workdir()`).
+flow: a focus question becomes a folder of digests in the vault. One path
+names everything: the request's `root` is the topic folder
+(`--root`: an absolute path, `~` expanded, or a bare topic name under the
+`[vault] research_topics` setting; it must exist), the topic is its
+basename, the run's files land at `<root>/research/<run date>/` (the date
+is the workflow's `now()`, so a rerun on the same day adds to the same
+folder) and every source entry the run distills lands directly at
+`<root>/<Name>/`, next to the entries of earlier runs and of plain distill
+runs. The topic page `<root>/<topic>.md` lists both. Every child distill
+run gets the same root. The jobs still run in the knowledge-base repo
+(`vault.workdir()`).
 
 It is split the same way distill is: the application half lives in
 `app/research`, plain Python with no Temporal and no import from
@@ -599,8 +618,9 @@ workflow that orders the steps, the distill child runs, the judge step)
 lives in the runner.
 
 - `contract.py` names what the steps exchange: `ResearchRequest`
-  (topics, focus, target, topic, counts), one `Candidate` for every
-  stage (the discover job writes it to `<target>/candidates.json` with a
+  (topics, focus, root, counts; `topic` is the root's basename), one
+  `Candidate` for every
+  stage (the discover job writes it to `<run folder>/candidates.json` with a
   `Status` of candidate or in_kb; the ranking adds `scores` and moves the
   status to shortlist, reserve or rejected), `PlannedSource` (fresh, or
   linked when it has an `origin`), `ResearchPlan` (sources, subtopics,
@@ -614,25 +634,37 @@ lives in the runner.
   reserve_share)` orders them: relevance first, kind then authority on
   ties; the top `n_sources` shortlist, the next share reserve, the rest
   rejected, the in-KB matches last and unscored.
-- `run.py` names where a run lands (the target folder, the topic page)
-  and holds `Research`, the one state model the workflow grows (request,
-  target dir, candidates, plan, source outcomes) with the questions the
-  prompts ask of it: the fresh sources and outcomes of a sub-topic, the
-  source count, the date range, the ranked rows the assign job reads.
+- `run.py` names where a run lands (`target_dir(request, run_date)`, the
+  topic page) and holds `Research`, the one state model the workflow grows
+  (request, target dir, candidates, plan, source outcomes) with the
+  questions the prompts ask of it: the fresh sources and outcomes of a
+  sub-topic, the source count, the date range, the ranked rows the assign
+  job reads, the outcome of a url.
+- `ledger.py` writes the run's `sources.md` by code: one row per
+  candidate (status, kind, score, source, sub-topic, folder, origin), with
+  the markdown separator row, the folder as a wiki link relative to the
+  run folder (`[[../../<Name>/summary]]`), the reason of a skipped source
+  in its place, the origin entry of an in-KB match; `merged(existing,
+  fresh)` keeps the rows of an earlier run on the same day that the new
+  run did not see.
 - `prompts/` holds one flat `.md` template per job (`discover`, `assign`,
   `topic`, `digest`, `overview`, `agreements`, `disagreements`,
   `open_questions`, `lens`, `index`) and one module, `prompt.py`:
   `prompt(name, research, subtopic, lens)` fills a template, `values`
-  collects every variable any template names, with the two tables (source
-  resolution, shortlist) rendered there as strings.
+  collects every variable any template names, with the tables (the ledger,
+  the source resolution, the linked entries) rendered there as strings,
+  every table with its separator row and the entry links already resolved
+  for the depth of the file the job writes (`$up` is `../..` from the run
+  folder, one more for `lenses/`, two more for `topics/NN-x/`).
 - Its `settings.toml` holds the shortlist size, the reserve share, the
   lenses, the candidate count bounds and the abstract limit. Every
   function runs from a test with nothing else up.
 
 The runner half lives in `runners/temporal_agentic_factory/workflows/research/`:
-`activities.py` (`locate_target`: the topic checked under the run's root as
-the child distill runs check it, then the run's folder made; `read_candidates`: the discover
-file read back and validated), `workflow.py` (`ResearchWorkflow`, type name
+`activities.py` (`locate_target`: the root checked to be an existing
+folder, then `<root>/research/<run date>/` made; `read_candidates`: the discover
+file read back and validated; `write_ledger`: `sources.md` written and
+merged by the app's `ledger` module before the index job reads it), `workflow.py` (`ResearchWorkflow`, type name
 `research`); the `factory run research` command is `cli/research.py`. The workflow is a short
 story of one small function per stage over the app's `Research` state and
 holds no domain logic: it converts the app's question dicts to judge
@@ -640,7 +672,7 @@ questions and the judge's answers to plain values, nothing more. There is
 no human gate: the plan goes straight from the assign job to the source runs.
 
 ```
-target dir (locate activity)
+run folder `<root>/research/<date>` (locate activity)
 discover (planning job, states the candidates file) + read it (activity)
 ranking (one judge step per fresh candidate, all at once)
 assign (planning job, states the plan)
@@ -649,7 +681,9 @@ sources (one child distill run per fresh source, at most
 topic digests (one job per sub-topic, all at once)
 aggregates (digest, overview, agreements, disagreements and
     open questions, all at once), then lenses (one job per lens, all at once)
-index (job, states the hub index)
+ledger (activity: sources.md written by code)
+index (job, reads the run's files and the ledger, states the hub index,
+    lists the run in the topic page)
 ```
 
 Every job is built by `research_job(name, prompt, planning=False)`: the
@@ -668,15 +702,15 @@ job names label the run in the UI the way distill's do. The table also
 holds `sources_at_once`, and `[locate_activity]` and
 `[candidates_activity]` bound the two short activities.
 
-`factory run research TOPICS --focus FOCUS --target TARGET --topic TOPIC
-[--n-sources] [--lenses] [--date-from] [--kinds] [--root] [--detach]
+`factory run research TOPICS --focus FOCUS --root ROOT
+[--n-sources] [--lenses] [--date-from] [--kinds] [--detach]
 [--workflow-id]` starts one run and waits, printing the `ResearchedTopic`
-as JSON:
+as JSON; the run is named `<topic>/<date>`:
 
 ```
 factory run research agents,safety \
   --focus "What can coding agents do for literature review, for researchers?" \
-  --target literature-review --topic agents --lenses tech,ai
+  --root agents --lenses tech,ai
 ```
 
 ## Tutorial
@@ -796,6 +830,87 @@ af run tutorial "Grafana dashboards for beginners" --name grafana --formats md,i
 waits and prints the `TutorialOutcome` as JSON; `--detach` prints the
 workflow id. `--review-rounds` and `--<role>-provider`/`--<role>-model`
 override the settings.
+
+## Write article
+
+A sketch (an outline or notes) or just a topic becomes a researched article
+in the vault at `knowledge/media/<date>-<name>/`: `sketch.md` (the request's
+sketch, verbatim), `research/<nn>_<slug>.json` (what each research job
+found), `index.md` (the materials under the sketch's topics and subtopics)
+and `article.md`, plus a line in `knowledge/media/index.md` and a link from
+the topic page `research_topics/<topic>/<topic>.md`. New web materials are
+distilled into `research_topics/<topic>/`. Nothing is committed. The
+article is written by the KB rules file `skills/writing/article.md`
+(`[article] rules`), which applies `skills/tutorial/rules.md`; the evals
+article (`[article] example`) is the model of tone and shape.
+
+The sketch leads. The structure job maps one heading (layer, topic) of the
+sketch to one section, in the sketch's order, and carries the author's text
+for it verbatim as the section's `notes`; it does no research and puts no
+citation or number into a point the sketch lacks. Each section has a `kind`:
+`explain` (the author wrote the content: the notes are the text, research
+adds at most `materials_per_explain` (2) references, the writer adds no
+claim and keeps the author's phrasing, examples and first person), `research`
+(the sketch only named it: researched and written by the rules file as
+before) or `pointer` (a short summary of an article the KB already has plus
+its link, `pointer_to`; no research job). Lines of the sketch addressed to
+the writer ("1-2 references per layer", "style like the evals article",
+"summary only, I insert the link") go verbatim into `author_instructions`,
+which every later job sees and which beat the rules file. What looks wrong
+in the sketch is never corrected silently: it goes to `notes_to_author`,
+which the writer copies into `notes_to_author.md` beside the article (with
+its own fact-check notes under a second heading) and the outcome returns;
+the article itself never carries notes to the author. A section the sketch lacks is `added` (kind `research`)
+and listed in the outcome's `added_sections`.
+
+The application half lives in `app/article`, plain Python with no Temporal:
+`contract.py` (the request, `ArticleStructure` and its `Section`s with
+their `SectionKind`, `Material`, the planned and filed materials, `Indexed`,
+`Written`, `Spend`, `ArticleOutcome`), `structure.py` (the checks a
+structure must pass: an explain or pointer section carries the author's
+notes, an added one is researched), `grade.py` (the judge's relevance and
+authority questions, the grade, the best `materials_per_section` (3) for a
+research section, `materials_per_explain` (2) for an explain one, none for a
+pointer, at or above `min_relevance` (0.5), KB entries first on ties),
+`run.py` (the state, the folder made, every kept material named once as
+`kb-NN` or `src-NN`) and `prompts/`.
+
+The runner half lives in `runners/temporal_agentic_factory/workflows/article/`:
+`activities.py` (`locate_article`, `read_materials`) and `workflow.py`
+(`ArticleWorkflow`, type name `write_article`); the command is
+`cli/article.py`. Each role has its coder in the app's settings:
+
+```
+topics (activity: the research_topics folders that exist, listed for the structure job)
+structure (Fable: one section per sketch heading with kind, question, points and the author's
+    notes verbatim; author_instructions; notes_to_author; no research of its own; the topic
+    one of the listed folders, or a new one with topic_title and topic_desc)
+    the structure checked in the workflow: a bad one stops the run (BadStructure), a new
+    topic without a description too
+folder (locate activity: a new topic folder made as `ai add topic` makes it, page and index
+    bullet included; refused when the article folder holds an earlier run's files,
+    sketch.md, article.md or research/*.json; the author's own prep there, notes, a
+    draft index.md that the links job extends, surveys under research/, is kept)
+research/NN, every explain and research section at once (opus: KB first, then the web;
+    references only for an explain section; writes research/NN_slug.json)
+    a research job or file that failed is a section with no materials; a pointer has no job
+judge (jev: relevance and authority of every material for its section, all at once)
+    the best kept per section by its kind; a KB entry is linked in place, a web one distilled
+child distill runs (at most [article_workflow] sources_at_once, 3); a dead one is skipped
+links (opencode: index.md, materials under each section heading, relative links)
+write (Fable: article.md from the author's notes per section, the materials in support;
+    the media index line, the topic page link; notes to the author in notes_to_author.md beside it)
+```
+
+```
+af run write_article "How to evaluate agents" --topic evaluation_and_benchmarks
+af run write_article --sketch-file ~/notes/agent-memory.md --detach
+```
+
+waits and prints the `ArticleOutcome` as JSON; `--detach` prints the
+workflow id. `--name`, `--topic`, `--date`, `--media`, `--root`,
+`--materials-per-section` and `--<role>-provider`/`--<role>-model` override
+the settings.
 
 ## Autocode
 
@@ -1134,11 +1249,14 @@ default is repeated in Python.
 ## Steps
 
 Lives in `agentic_factory/step/`. A step is one call to a model that is not
-a coder: no session, no tools. The judge (next section) is the one step
-there is. The llm step (a prompt and a schema in, JSON out, over the
-OpenCode Go API) is gone, with the summary repair, the LLM report and the
-LLM extraction that used it: a job's report and output come from the coder
-itself (see "How a job hands back its result"). `scripts/run_job.py`
+a coder: no session, no tools. Two kinds: the llm step (next section) and
+the judge step (the one after). An earlier llm step (over the OpenCode Go
+API) was deleted with the summary repair, the LLM report and the LLM
+extraction that used it: a job's report and output come from the coder
+itself (see "How a job hands back its result"). The llm step came back in
+Oct 2026 for a different reason: single calls on the coders' subscriptions,
+as the building block of workflows that ask a model once and of a harness
+of one's own. `scripts/run_job.py`
 behind `just job` runs a job from the CLI; it takes `--json`, which swaps
 the human log on stderr for `JsonLinesCallback`: one JSON object per event
 on stdout, no prefix, for a log shipper or `jq`.
@@ -1149,9 +1267,67 @@ store exists so a run can be re-executed from step N reusing earlier
 results, and for human review. It is a store of outputs, not of
 process state. No task.json, no attempts log, no signal files.
 
+## Llm step
+
+Lives in `agentic_factory/step/llm/`: one prompt to a model, text or a JSON
+object back. No tools, no session, no turn loop. The coder CLIs are only
+the way to their subscriptions: `claude -p` for the Claude subscription,
+`opencode run` for OpenCode Go. Calling the Anthropic API with the
+subscription's OAuth token and Claude Code's headers was rejected (it
+breaks the terms of the subscription); the headless CLIs are the sanctioned
+route, verified on claude 2.1.293 and opencode 2.0.22.
+
+- `LlmCall` — provider (default `[step.llm].provider`), prompt,
+  system_prompt (empty = the step's default from settings), model (empty =
+  the provider's default under `[step.llm.<provider>]`), output_schema (a
+  JSON schema, an object), workdir (empty = `[step.llm].workdir`, an empty
+  folder so no CLAUDE.md or AGENTS.md leaks into the call), timeout_sec.
+  `LlmCall.for_output(Model, ...)` takes the schema from a pydantic model.
+- `LlmResult` — text, output (the object when a schema was given), model,
+  tokens, cost_usd, duration_sec. `.parsed(Model)` is the output as the
+  pydantic model, or `BadOutput`.
+- `claude.py`: `claude -p <prompt> --tools "" --max-turns 1 (2 with a
+  schema) --strict-mcp-config --output-format json --model <m>
+  --system-prompt <ours> [--json-schema <schema>]`. `--tools ""` is what
+  makes it one request: with nothing to call the model answers and stops;
+  `--max-turns` alone only cuts a loop short. `--system-prompt` replaces
+  Claude Code's own prompt (about 35k tokens) with ours: a call then carries
+  about 3.3k tokens of context. `--strict-mcp-config` keeps the user's MCP
+  servers out. `--json-schema` makes claude emit the object as
+  `structured_output`, which takes it a second turn. `--bare` is not used:
+  it skips the subscription login. The one JSON object claude prints
+  (result, structured_output, usage, total_cost_usd, is_error) is the
+  reply; `is_error` is a `ProviderError`, a schema with no object a
+  `BadOutput`.
+- `opencode.py`: opencode has no flag to drop tools or set the system
+  prompt, so an agent with every tool off and our prompt is defined per run
+  in `OPENCODE_CONFIG_CONTENT` (merged into the user's config for that
+  process only) and named with `--agent`. No structured-output flag either:
+  the schema goes into the prompt and the text is parsed (a code fence
+  forgiven) and checked with jsonschema; a mismatch is a `BadOutput`. The
+  last `step_finish` line is dropped at exit (the job harness's known
+  quirk), so when the stream carried no totals they are read back from
+  `session.message.list` fenced to the call's start, as the job engine does.
+- `process.run_once(argv, workdir, timeout_sec, extra_env)` runs one CLI to
+  its end: `TimedOut` past the limit (the process group killed),
+  `ProviderError` on a non-zero exit with the output's tail, `CoderNotFound`.
+- `engine.run(call, callback, client)` fills the default model, makes the
+  workdir, emits one AI event (the object as JSON, or the text; usage, cost)
+  and a FINISHED event, then returns the result. `catalog.llm_for(provider)`
+  picks the client.
+- Measured: claude/sonnet answers a one-word question in about 5 s with
+  3.3k cache-write tokens for about 1.3 cents; opencode/muse in about 2.5 s
+  for 0.005 cents. Both round-trip a pydantic schema.
+- Runner: `llm/activity.py` is the activity, `llm/workflow.py::run_llm`
+  calls it with the call's timeout plus `[llm_activity]` margin and the
+  table's retry policy, the prompt's start as the UI summary. `af llm
+  "<prompt>" [--provider] [--model] [--system] [--schema file] [--json]`
+  runs one call right here, no Temporal: the answer on stdout, the bill on
+  stderr.
+
 ## Judge step
 
-Lives in `agentic_factory/step/judge/`: the one kind of step. The judge
+Lives in `agentic_factory/step/judge/`: the second kind of step. The judge
 step takes a **state** (text or JSON) and named **questions** and
 gets **answers with probabilities** back. No prompt, no schema, no tools.
 Used where a workflow branches on a judgment: rank papers by relevance,

@@ -28,6 +28,7 @@ agentic_factory/
                               # schema saved, the job asked), reminder
         step/
           judge/              # question, answer, contract, client, catalog, defaults, engine, typesafe: the judge step
+          llm/                # contract, client, process, catalog, defaults, engine, claude, opencode: one prompt to a model, text or JSON back
         callbacks/            # log, json_lines, fanout, journal: the callbacks a run's start, events and end go to
         settings/             # settings.toml holds every default; model.py types it; load.py reads it
       scripts/              # run_job.py, run_judge.py: dev entry points behind `just`
@@ -42,10 +43,10 @@ agentic_factory/
     research/               # the application behind the research workflow: a focus question into a folder of digests
       pyproject.toml        # package `research`; depends on factory_settings
       justfile
-      src/research/         # contract (request, candidate, plan, outcomes), run (the state and where a run lands), rank (judge questions, scores, order)
+      src/research/         # contract (request, candidate, plan, outcomes), run (the state and where a run lands), rank (judge questions, scores, order), ledger (sources.md by code)
         prompts/              # flat .md templates, one per job, and prompt.py: prompt() and values()
         settings/             # shortlist size, reserve share, lenses, candidate bounds, abstract limit
-      tests/                  # contract, rank, run, prompts, settings
+      tests/                  # contract, rank, run, prompts, ledger, settings
     tutorial/               # the application behind the tutorial workflow: a topic into numbered chapters
       pyproject.toml        # package `tutorial`; depends on factory_settings
       justfile
@@ -56,6 +57,20 @@ agentic_factory/
         settings/             # root, levels, formats, review rounds, rules, notebook recipe and examples
                               # (vault-relative), timeouts (notebook cell too), one table per role
       tests/                  # contract, plan, review, run, prompts, settings
+    article/                # the application behind the write_article workflow: a sketch or topic into an article
+      pyproject.toml        # package `article`; depends on factory_settings
+      justfile
+      src/article/          # contract (request, structure with sections of a kind: explain,
+                            # research, pointer, the author's notes per section, notes to the
+                            # author, materials, outcomes), structure (the structure checks),
+                            # grade (judge questions, grade, the best kept per section by its
+                            # kind), run (the state, where an article lands, the folder made,
+                            # materials named once)
+        prompts/              # flat .md templates, one per job (structure, research, links, write; the
+                              # KB writing rules file named by vault path), and prompt.py
+        settings/             # media folder, rules and example (vault-relative), candidate bounds,
+                              # materials per section, relevance floor, one table per role
+      tests/                  # contract, structure, grade, run, prompts, settings
     autocode/               # the application behind the autocode workflow: a feature spec into tested, committed code
       pyproject.toml        # package `autocode`; depends on factory_settings
       justfile
@@ -79,11 +94,14 @@ agentic_factory/
                               # execute, heartbeat, submission (ask_for_submission, read_submission),
                               # record, search_attributes (the ui's columns)
           judge/              # workflow (run_judgment), activity: the judge step for workflows that branch on an answer
+          llm/                # workflow (run_llm), activity: the llm step for workflows that ask a model once
           distill/            # workflow, activities (fetch + verify), name (a source's url tail)
-          research/           # activities (locate_target, read_candidates), workflow (the chain of jobs
-                              # and child distill runs)
+          research/           # activities (locate_target, read_candidates, write_ledger), workflow
+                              # (the chain of jobs and child distill runs)
           tutorial/           # activities (locate_tutorial), workflow (designer, chapters at
                               # once with review rounds, finish)
+          article/            # activities (locate_article, read_materials), workflow (structure,
+                              # research per section, judge, child distill runs, links, write)
           autocode/           # activities (branch, commit, check, file checks, old tests, test hashes), workflow
                               # (requirements to gate; code runs git, tests and the test lock)
         watchers/             # things that watch a state and start workflows
@@ -99,7 +117,8 @@ agentic_factory/
                               # (cleaner: one clean), schedule (the cleaner schedule: start, status)
         cli/                  # app (the `af` typer app), run (the `af run` group: the one list of
                               # workflows), one module per subject (job, distill, research,
-                              # tutorial, autocode: `af run <workflow>`; coders), errors, ids (readable
+                              # tutorial, article, autocode: `af run <workflow>`; coders; llm: one model call run
+                              # here, no Temporal), errors, ids (readable
                               # workflow ids), options, providers (refuses a provider with no settings table), workflows
                               # (status, result, list, cancel, terminate, health)
           beads/              # app (the `af beads` group), opened (the configured database),
@@ -112,7 +131,9 @@ agentic_factory/
         settings/             # server address, activity limits, [providers.<name>] coder limits, one table per workflow
                               # and activity ([job_activity], [distill_workflow],
                               # [research_workflow], [locate_activity], [candidates_activity],
-                              # [tutorial_locate_activity], [autocode_activity], [job_workflow],
+                              # [tutorial_locate_activity], [article_workflow],
+                              # [article_locate_activity], [article_materials_activity],
+                              # [autocode_activity], [job_workflow],
                               # [submission_activity], ...)
       tests/                  # mirrors src: workflows/<subject>/, watchers/beads/, cleaner/, cli/;
                               # fakes.py and workers.py (a main worker plus one per coder queue),
@@ -141,7 +162,7 @@ app. What two apps would share moves to `common/`.
 **app/agentic_factory** owns the job and step domain. It holds the
 atomic abstractions:
 
-- **step**: one call to a model that is not a coder: the judge step.
+- **step**: one call to a model that is not a coder: the llm step (one prompt, text or JSON back) and the judge step.
 - **job**: one headless coder run (`Job`, `JobResult`, `Event`, failures,
   the harness per coder, the engine that runs one, the session made before
   the first try, continuation for retries, stats, the one submission the
@@ -175,6 +196,13 @@ plan and its checks, the review rule, what each job is asked, where a
 tutorial lands). It holds no Temporal and no import from another app; the
 runner's tutorial workflow orders its jobs.
 
+**app/article** owns the article domain: how a sketch or a topic becomes a
+researched article under `<media>/<date>-<name>/` (`--media`, default
+`knowledge/media`) (the request, the structure and its checks, the judge's
+questions and which materials are kept, what each job is asked, where an
+article lands). It holds no Temporal and no import from another app; the
+runner's write_article workflow orders its jobs and child distill runs.
+
 **app/autocode** owns the autocode domain: how a feature spec becomes
 tested code on `autocode/<feature>` (the request, the units and their build
 order, where the docs and tests land, what each job is asked, the test
@@ -185,7 +213,7 @@ workflow orders its jobs and checks.
 **runners/temporal_agentic_factory** owns the engine binding and the
 workflows. It wraps app functions as Temporal activities, implements the
 workflows that compose them (the job workflow, the job with structured
-output, distill, research, tutorial, autocode) and exposes the CLI (`runner`, `coders`, `run job|research|distill|tutorial|autocode`,
+output, distill, research, tutorial, write_article, autocode) and exposes the CLI (`runner`, `coders`, `run job|research|distill|tutorial|write_article|autocode`,
 `beads`, `cleaner`, `attributes`). It is grouped by role, then by subject
 inside each role: `workflows/` holds one folder per workflow with its
 activities, `watchers/` the things that watch a state and start
