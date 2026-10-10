@@ -89,5 +89,6 @@ spec in reading order:
 `{"number": 1, "slug": "first_query", "title": "Your first query",
 "spec_path": "specs/01_first_query.md", "formats": ["md"],
 "outputs": ["01_first_query.md", "project/src/<package>/ch01_query.py"]}`.
-`spec_path` and every output are relative to `$folder`; `outputs` holds the
+`spec_path` and every output are relative to `$folder` (`specs/01_first_query.md`,
+never `$folder/specs/01_first_query.md`); `outputs` holds the
 chapter's own `NN_<slug>.<format>` file for every format it is written as.

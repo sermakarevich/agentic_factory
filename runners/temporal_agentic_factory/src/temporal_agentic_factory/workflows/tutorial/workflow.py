@@ -26,7 +26,7 @@ with workflow.unsafe.imports_passed_through():
         TutorialPlan,
         TutorialRequest,
     )
-    from tutorial.plan import plan_problems
+    from tutorial.plan import plan_problems, relative_plan
     from tutorial.prompts.prompt import prompt
     from tutorial.review import Next, after_review
     from tutorial.run import Tutorial
@@ -40,6 +40,7 @@ with workflow.unsafe.imports_passed_through():
         run_job_with_report,
         run_job_with_structured_output,
     )
+    from temporal_agentic_factory.workflows.progress import log
     from temporal_agentic_factory.workflows.tutorial.activities import locate_tutorial
 
 
@@ -61,7 +62,7 @@ class TutorialWorkflow:
         tutorial = await designed(tutorial)
         tutorial = await chapters_written(tutorial)
         finished, tutorial = await finished_tutorial(tutorial)
-        status(f"done: {finished.index_path}")
+        log(f"done: {finished.index_path}")
         return tutorial.outcome(finished)
 
 
@@ -87,7 +88,7 @@ async def named(tutorial: Tutorial) -> Tutorial:
     """The folder name: the request's, else the one the naming job picks."""
     if tutorial.request.name:
         return tutorial
-    status("naming the tutorial")
+    log("naming the tutorial")
     designer = tutorial_settings.designer
     job = tutorial_job(
         "name",
@@ -102,7 +103,7 @@ async def named(tutorial: Tutorial) -> Tutorial:
 
 async def located(tutorial: Tutorial) -> Tutorial:
     """The tutorial's folder made, refused when it is in use: the run starts here."""
-    status(f"locating {tutorial.folder}")
+    log(f"locating {tutorial.folder}")
     cfg = settings.tutorial_locate_activity
     await workflow.execute_activity(
         locate_tutorial,
@@ -117,14 +118,15 @@ async def located(tutorial: Tutorial) -> Tutorial:
 async def designed(tutorial: Tutorial) -> Tutorial:
     """The design job writes the plan and the specs and states the plan;
     a plan that cannot be built stops the run before any writer starts."""
-    status("designing the tutorial")
+    log("designing the tutorial")
     job = role_job(
         "design",
         prompt("design", tutorial),
         tutorial.request.designer,
         tutorial_settings.designer,
     )
-    plan, spend = await stated(job, TutorialPlan)
+    stated_plan, spend = await stated(job, TutorialPlan)
+    plan = relative_plan(stated_plan, str(tutorial.folder))
     problems = plan_problems(plan, tutorial.request.formats)
     if problems:
         raise ApplicationError(
@@ -152,10 +154,10 @@ async def chapters_written(tutorial: Tutorial) -> Tutorial:
     async def one(chapter: Chapter) -> ChapterOutcome:
         outcome = await chapter_done(tutorial, chapter)
         ended.append(outcome)
-        status(progress())
+        log(progress())
         return outcome
 
-    status(progress())
+    log(progress())
     outcomes = list(await asyncio.gather(*(one(chapter) for chapter in chapters)))
     spend = sum((item.spend for item in outcomes), tutorial.spend)
     return tutorial.model_copy(update={"chapters": outcomes, "spend": spend})
@@ -229,7 +231,7 @@ async def reviewed(tutorial: Tutorial, chapter: Chapter, rewrites: int) -> tuple
 async def finished_tutorial(tutorial: Tutorial) -> tuple[Finished, Tutorial]:
     """The finish job: one pass over the whole tutorial, its index and its
     line in the tutorials' index."""
-    status("finishing: consistency pass and index")
+    log("finishing: consistency pass and index")
     designer = tutorial_settings.designer
     job = tutorial_job(
         "finish",
@@ -267,8 +269,3 @@ def spend_of(outcome: JobOutcome) -> Spend:
         jobs=1,
         unknown=0 if result.usage_known else 1,
     )
-
-
-def status(line: str) -> None:
-    """The run's status line, shown on its page in the UI: where the chain is now."""
-    workflow.set_current_details(line)

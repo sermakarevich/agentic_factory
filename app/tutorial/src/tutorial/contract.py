@@ -129,9 +129,14 @@ class Chapter(BaseModel):
     number: int = Field(ge=0, description="Its place in the reading order: 0 is `00_...`.")
     slug: str = Field(description="snake_case, the `<slug>` in `NN_<slug>.md`.")
     title: str
-    spec_path: str = Field(description="`specs/NN_<slug>.md`: what the writer must produce.")
+    spec_path: str = Field(
+        description="`specs/NN_<slug>.md`, relative to the tutorial folder: what the writer "
+        "must produce."
+    )
     formats: list[Format] = Field(description="What it is written as, of the allowed formats.")
-    outputs: list[str] = Field(description="Every file the writer produces for it.")
+    outputs: list[str] = Field(
+        description="Every file the writer produces for it, relative to the tutorial folder."
+    )
 
     @property
     def label(self) -> str:

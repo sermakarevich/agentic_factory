@@ -10,6 +10,22 @@ SPECS = "specs"  # the folder the designer writes the chapter specs into
 RESERVED = ("index.md", "plan.md")  # the files the finish job and the designer write
 
 
+def relative_plan(plan: TutorialPlan, folder: str) -> TutorialPlan:
+    """The plan with every absolute path that sits inside `folder` made
+    relative to it: a designer that names `<folder>/specs/01_x.md` means
+    `specs/01_x.md`. Any other path is left for `plan_problems` to judge."""
+    chapters = [
+        chapter.model_copy(
+            update={
+                "spec_path": _relative(chapter.spec_path, folder),
+                "outputs": [_relative(path, folder) for path in chapter.outputs],
+            }
+        )
+        for chapter in plan.chapters
+    ]
+    return plan.model_copy(update={"chapters": chapters})
+
+
 def plan_problems(plan: TutorialPlan, allowed: list[Format]) -> list[str]:
     """Every reason the plan cannot be built; empty when it can."""
     if not plan.chapters:
@@ -85,6 +101,14 @@ def _output_problems(path: str) -> list[str]:
     if path in RESERVED:
         return [f"output {path!r} is written by another stage"]
     return []
+
+
+def _relative(path: str, folder: str) -> str:
+    """`path` relative to `folder` when it is absolute and inside it; else as given."""
+    candidate, base = PurePosixPath(path), PurePosixPath(folder)
+    if not candidate.is_absolute() or ".." in candidate.parts or candidate == base:
+        return path
+    return str(candidate.relative_to(base)) if candidate.is_relative_to(base) else path
 
 
 def _repeated(what: str, values: list[str]) -> list[str]:

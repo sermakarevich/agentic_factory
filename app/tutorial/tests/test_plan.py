@@ -5,7 +5,7 @@ whose own files are missing from its outputs."""
 import pytest
 
 from tutorial.contract import Chapter, Format, TutorialPlan
-from tutorial.plan import chapter_files, outside_problem, plan_problems
+from tutorial.plan import chapter_files, outside_problem, plan_problems, relative_plan
 
 BOTH = [Format.md, Format.ipynb]
 
@@ -112,3 +112,29 @@ def test_a_bad_slug_is_refused() -> None:
 
 def test_a_plain_relative_path_stays_inside() -> None:
     assert outside_problem("project/src/demo/ch01.py") == ""
+
+
+def test_absolute_paths_inside_the_folder_are_made_relative() -> None:
+    folder = "/vault/tutorials/demo"
+    plan = _plan(
+        _chapter(
+            0,
+            "setup",
+            spec_path=f"{folder}/specs/00_setup.md",
+            outputs=[f"{folder}/00_setup.md", "project/src/demo/ch00.py"],
+        )
+    )
+    chapter = relative_plan(plan, folder).chapters[0]
+
+    assert chapter.spec_path == "specs/00_setup.md"
+    assert chapter.outputs == ["00_setup.md", "project/src/demo/ch00.py"]
+    assert plan_problems(relative_plan(plan, folder), BOTH) == []
+
+
+@pytest.mark.parametrize(
+    "path", ["/etc/passwd", "/vault/tutorials/demo", "/vault/tutorials/demo/../x.md"]
+)
+def test_absolute_paths_outside_the_folder_are_left_to_be_refused(path: str) -> None:
+    plan = _plan(_chapter(0, "setup", outputs=["00_setup.md", path]))
+
+    assert relative_plan(plan, "/vault/tutorials/demo").chapters[0].outputs[1] == path
