@@ -45,14 +45,17 @@ def _request(client: FakeClient) -> DistillRequest:
     return client.args[1]
 
 
-def test_the_root_defaults_to_the_setting_and_root_reaches_the_request(
+def test_without_a_root_the_shelf_is_derived_and_a_root_reaches_the_request(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
     client = _client(monkeypatch)
-    base = ["run", "distill", "https://example.com/a", "--topic", "agents"]
+    base = ["run", "distill", "https://example.com/a"]
 
     assert CliRunner().invoke(app, [*base, "--detach"]).exit_code == 0
-    assert _request(client).root == str(vault.research_topics_dir())
+    assert _request(client).root == ""
+
+    assert CliRunner().invoke(app, [*base, "--root", "agents", "--detach"]).exit_code == 0
+    assert _request(client).root == str(vault.research_topics_dir() / "agents")
 
     result = CliRunner().invoke(app, [*base, "--root", str(tmp_path), "--detach"])
 

@@ -28,7 +28,8 @@ def _good_entry(root: Path) -> Path:
         "- [[digest|Digest]]\n"
         "- [[explainer|Explainer]]\n"
         "- [[critical_thinking|Critical thinking]]\n"
-        "- [[questions|Questions]]\n\n"
+        "- [[questions|Questions]]\n"
+        "- [[x_post|X post]]\n\n"
         "## Wiki table\n"
         "- [[wiki/01-first-claim|First claim]]\n"
         "- [[wiki/02-second-claim|Second claim]]\n\n"
@@ -48,6 +49,7 @@ def _good_entry(root: Path) -> Path:
     )
     _write(entry / "explainer.md", "# Some Paper — In Plain Language\n\n## What is this?\n")
     _write(entry / "questions.md", "# Retrieval Practice: Some Paper\n\n### Q1. What?\n")
+    _write(entry / "x_post.md", "# Some Paper — X post\n\n## Post\n\nThe first claim holds.\n")
     _write(
         entry / "critical_thinking.md", "# Critical Analysis: Some Paper\n\n## Claims vs evidence\n"
     )
@@ -173,7 +175,14 @@ def test_missing_every_derived_file_reports_each(tmp_path: Path) -> None:
     (entry / "source").mkdir(parents=True)
     (entry / "wiki").mkdir(parents=True)
     failures = verify_research_dir(entry)
-    for name in ("index.md", "summary.md", "digest.md", "explainer.md", "questions.md"):
+    for name in (
+        "index.md",
+        "summary.md",
+        "digest.md",
+        "explainer.md",
+        "questions.md",
+        "x_post.md",
+    ):
         assert any(name in failure for failure in failures), failures
 
 

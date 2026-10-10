@@ -11,6 +11,7 @@ REQUIRED_FILES = (
     "explainer.md",
     "questions.md",
     "critical_thinking.md",
+    "x_post.md",
 )
 
 BANNED_WIKI_SUBSTRINGS = (

@@ -44,6 +44,11 @@ class ChunkingSettings(Table):
     slug_chars: int
 
 
+class PostSettings(Table):
+    x_posts: str
+    max_chars: int
+
+
 class VerifySettings(Table):
     min_bytes: int
 
@@ -53,4 +58,5 @@ class Settings(Table):
     fetch: FetchSettings
     repo: RepoSettings
     chunking: ChunkingSettings
+    post: PostSettings
     verify: VerifySettings

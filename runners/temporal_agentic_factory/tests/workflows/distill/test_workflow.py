@@ -158,8 +158,8 @@ async def test_the_source_is_fetched_once_then_every_page_is_a_job() -> None:
     assert fetch.request.url == "https://example.org/a"
     assert fetch.work_dir.endswith(result.fetched.work_dir.rsplit("/", 1)[-1])
     assert result.path == RESEARCH_DIR and result.plan.slug == "AThing"
-    # plan, 2 wiki, digest, summary, explainer, questions, critical thinking, index x2
-    assert len(jobs) == 10
+    # plan, 2 wiki, digest, summary, explainer, questions, critical thinking, x post, index x2
+    assert len(jobs) == 11
     assert len(_prompts_mentioning("chunks/01-part.md")) == 1
     assert len(_prompts_mentioning("chunks/02-part.md")) == 1
     assert len(_prompts_mentioning("index.md", "## Verifier problems")) == 1
@@ -175,12 +175,13 @@ async def test_every_job_runs_in_the_vault_with_the_workflow_coder() -> None:
     assert len({job.workdir for job in jobs}) == 1
 
 
-async def test_a_topic_adds_the_file_job_and_its_path_is_the_result() -> None:
+async def test_a_root_adds_the_file_job_and_its_path_is_the_result() -> None:
     result = await _run(
-        DistillRequest(url="https://example.org/a", topic="agents"), verify_once_failing
+        DistillRequest(url="https://example.org/a", root="/kb/knowledge/research_topics/agents"),
+        verify_once_failing,
     )
     assert result.path == FILED["path"]
-    assert len(jobs) == 11 and "agents" in jobs[-1].prompt
+    assert len(jobs) == 12 and "/kb/knowledge/research_topics/agents/agents.md" in jobs[-1].prompt
 
 
 async def test_an_entry_that_never_passes_verification_fails_the_workflow() -> None:
@@ -209,6 +210,7 @@ async def test_every_activity_is_labeled_with_its_job_in_the_ui() -> None:
             "explainer",
             "questions",
             "critical_thinking",
+            "x_post",
             "index/1",
             "index/2",
         ]

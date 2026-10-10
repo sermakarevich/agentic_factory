@@ -8,7 +8,7 @@ from temporalio.client import WorkflowHandle
 from distill.contract import DistillRequest
 from temporal_agentic_factory.cli.errors import run_coro
 from temporal_agentic_factory.cli.ids import new_id
-from temporal_agentic_factory.cli.options import ROOT_HELP, absolute, given, source_url
+from temporal_agentic_factory.cli.options import ROOT_HELP, absolute, given, source_url, topic_root
 from temporal_agentic_factory.cli.providers import refuse_unconfigured
 from temporal_agentic_factory.client import awaited, connect
 from temporal_agentic_factory.settings.load import settings
@@ -23,11 +23,12 @@ from temporal_agentic_factory.workflows.job import search_attributes
 
 def distill(
     url: Annotated[str, typer.Argument(help="http(s) URL, or a local .pdf/.md/.txt path")],
-    topic: Annotated[str, typer.Option(help="snake_case research topic")] = "",
     chunk_chars: Annotated[int | None, typer.Option(help="target characters per chunk")] = None,
     research_target: Annotated[str, typer.Option(help="free text as Research-Target line")] = "",
     target_dir: Annotated[str, typer.Option(help="folder the entry is written into as is")] = "",
-    root: Annotated[str | None, typer.Option(help=ROOT_HELP)] = None,
+    root: Annotated[
+        str, typer.Option(help=ROOT_HELP + "; empty = the plan job picks the shelf")
+    ] = "",
     detach: Annotated[bool, typer.Option("--detach", help="submit without waiting")] = False,
     workflow_id: Annotated[str | None, typer.Option(help="workflow id to start with")] = None,
 ) -> None:
@@ -36,10 +37,10 @@ def distill(
     refuse_unconfigured(settings.distill_workflow.provider)
     request = DistillRequest(
         url=source_url(url),
-        topic=topic,
         research_target=research_target,
         target_dir=absolute(target_dir) if target_dir else "",
-        **given({"chunk_chars": chunk_chars, "root": absolute(root) if root else None}),
+        root=topic_root(root) if root else "",
+        **given({"chunk_chars": chunk_chars}),
     )
     wid = new_id("distill", source_name(request.url), workflow_id)
     if detach:

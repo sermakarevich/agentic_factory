@@ -9,7 +9,7 @@ Run work dir (absolute): $work_dir
    - Metadata line for type $type (pick the matching variant):
      **Paper:** [..]($url) / **Article:** [..]($url) — <source>, <date> /
      **Video:** [..]($url) — <channel>
-   - Sections in order: ## Human Readable TL;DR (3–5 plain sentences with analogies),
+   - Sections in order: ## Human Readable TL;DR (3–5 plain sentences, no jargon, no analogies),
      ## TL;DR, then ---, then ## Problem & Motivation, ## Main Original Ideas (numbered,
      with bold names), ## Key Findings, ## Suggestions & Future Directions,
      ## Authors & Institutions.

@@ -48,9 +48,8 @@ def test_the_provenance_header_records_topic_and_target(tmp_path: Path) -> None:
     (tmp_path / "topics" / "widgets").mkdir(parents=True)
     request = DistillRequest(
         url=str(_source_md(tmp_path / "notes.md")),
-        topic="widgets",
         research_target="spin",
-        root=str(tmp_path / "topics"),
+        root=str(tmp_path / "topics" / "widgets"),
     )
 
     fetch_source(request, tmp_path / "work")
@@ -66,11 +65,10 @@ def test_a_missing_file_is_a_permanent_source_error(tmp_path: Path) -> None:
     assert caught.value.transient is False
 
 
-def test_an_unknown_topic_is_refused_before_any_fetch(tmp_path: Path) -> None:
+def test_a_missing_topic_folder_is_refused_before_any_fetch(tmp_path: Path) -> None:
     request = DistillRequest(
         url=str(_source_md(tmp_path / "notes.md")),
-        topic="not_a_topic",
-        root=str(tmp_path / "topics"),
+        root=str(tmp_path / "topics" / "not_a_topic"),
     )
     with pytest.raises(ValueError, match="not_a_topic"):
         fetch_source(request, tmp_path / "work")

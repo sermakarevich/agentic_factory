@@ -44,3 +44,43 @@ def test_a_topic_is_looked_for_under_the_root_given(tmp_path: Path) -> None:
     assert topics.validate_topic("agents", tmp_path / "custom") == "agents"
     with pytest.raises(ValueError, match=f"under {tmp_path / 'other'}/"):
         topics.validate_topic("agents", tmp_path / "other")
+
+
+def test_a_new_topic_is_made_like_ai_add_topic_does(research_topics: Path) -> None:
+    folder = topics.create_topic(research_topics, "ai_cost", "Cutting the cost of AI.")
+
+    assert folder == research_topics / "ai_cost"
+    assert (
+        folder / "ai_cost.md"
+    ).read_text() == "# Ai Cost\n\nCutting the cost of AI.\n\n## Papers\n"
+    assert (research_topics / "index.md").read_text() == (
+        "- [[ai_cost/ai_cost|Ai Cost]] — Cutting the cost of AI.\n"
+    )
+    assert topics.validate_topic("ai_cost", research_topics) == "ai_cost"
+
+
+def test_a_new_topic_takes_the_title_given(research_topics: Path) -> None:
+    topics.create_topic(research_topics, "ai_cost", "desc", title="AI Cost Optimisation")
+
+    assert (
+        (research_topics / "ai_cost" / "ai_cost.md")
+        .read_text()
+        .startswith("# AI Cost Optimisation\n")
+    )
+
+
+def test_an_existing_topic_is_left_alone(research_topics: Path) -> None:
+    (research_topics / "agents" / "agents.md").write_text("# Agents\nmine\n")
+
+    topics.create_topic(research_topics, "agents", "new desc")
+
+    assert (research_topics / "agents" / "agents.md").read_text() == "# Agents\nmine\n"
+    assert (research_topics / "index.md").read_text() == ""
+
+
+@pytest.mark.parametrize("topic, desc", [("Bad-Topic", "desc"), ("ai_cost", "  ")])
+def test_a_topic_without_a_proper_name_or_description_is_not_made(
+    research_topics: Path, topic: str, desc: str
+) -> None:
+    with pytest.raises(ValueError, match="topic"):
+        topics.create_topic(research_topics, topic, desc)

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from factory_settings import vault
 from pydantic import ValidationError
 
 from distill.contract import DistillRequest, EntryType, FetchedSource, SourceKind
@@ -12,9 +11,9 @@ def test_a_target_dir_must_be_absolute() -> None:
         DistillRequest(url="https://example.com/a", target_dir="notes/Paper")
 
 
-def test_a_target_dir_and_a_topic_do_not_go_together() -> None:
+def test_a_target_dir_and_a_root_do_not_go_together() -> None:
     with pytest.raises(ValidationError, match="both"):
-        DistillRequest(url="https://example.com/a", target_dir="/kb/notes/Paper", topic="agents")
+        DistillRequest(url="https://example.com/a", target_dir="/kb/notes/Paper", root="/kb/agents")
 
 
 def test_a_target_dir_alone_is_kept_as_given() -> None:
@@ -23,13 +22,15 @@ def test_a_target_dir_alone_is_kept_as_given() -> None:
     )
 
 
-def test_the_root_defaults_to_the_research_topics_setting() -> None:
-    assert DistillRequest(url="https://example.com/a").root == str(vault.research_topics_dir())
+def test_without_a_root_there_is_no_topic() -> None:
+    request = DistillRequest(url="https://example.com/a")
+    assert request.root == "" and request.topic == ""
 
 
-def test_a_root_has_its_tilde_expanded() -> None:
-    request = DistillRequest(url="https://example.com/a", root="~/kb/topics")
-    assert request.root == str(Path("~/kb/topics").expanduser())
+def test_a_root_has_its_tilde_expanded_and_names_the_topic() -> None:
+    request = DistillRequest(url="https://example.com/a", root="~/kb/topics/agents")
+    assert request.root == str(Path("~/kb/topics/agents").expanduser())
+    assert request.topic == "agents"
 
 
 def test_a_relative_root_is_refused() -> None:

@@ -8,7 +8,6 @@ from distill.chunking.text import chunk_text
 from distill.contract import DistillRequest, FetchedChunk, FetchedSource, SourceKind
 from distill.settings.load import settings
 from distill.sources import Source, SourceError, fetch
-from distill.topics import validate_topic
 
 NO_CONTENT = (
     "source has no substantive content after README boilerplate "
@@ -18,7 +17,7 @@ NO_CONTENT = (
 
 def fetch_source(request: DistillRequest, work_dir: Path) -> FetchedSource:
     """The source behind the request, fetched and chunked under `work_dir`."""
-    topic = validate_topic(request.topic, Path(request.root)) if request.topic else ""
+    topic = _topic_of(request)
     base = _made_dir(work_dir)
     source = fetch(request.url.strip(), base)
     fetched_at = datetime.now(UTC).isoformat()
@@ -48,6 +47,16 @@ def _made_dir(work_dir: Path) -> Path:
     work = work_dir.expanduser()
     work.mkdir(parents=True, exist_ok=True)
     return work.resolve()
+
+
+def _topic_of(request: DistillRequest) -> str:
+    """The topic's name when the request names a root, which must be an
+    existing folder: the entry cannot land in a topic that is not there."""
+    if not request.root:
+        return ""
+    if not Path(request.root).is_dir():
+        raise ValueError(f"the topic folder {request.root} does not exist: make it first")
+    return request.topic
 
 
 def _written_source(

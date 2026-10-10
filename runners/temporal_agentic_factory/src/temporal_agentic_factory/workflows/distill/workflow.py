@@ -23,12 +23,14 @@ with workflow.unsafe.imports_passed_through():
         run_job_or_fail,
         run_job_with_structured_output,
     )
+    from temporal_agentic_factory.workflows.progress import log
 
 RUN_DATE_FORMAT = "%Y-%m-%d"
 
 READER_STAGES = (
     ("digest and summary", ("digest", "summary")),
     ("reader's aids", ("explainer", "questions", "critical_thinking")),
+    ("x post", ("x_post",)),
 )
 
 
@@ -42,7 +44,9 @@ class DistilledEntry(BaseModel):
 
 @workflow.defn(name="distill")
 class DistillWorkflow:
-    """Fetch one source, then jobs write its entry in the knowledge base."""
+    """Fetch one source, then jobs write its entry in the knowledge base:
+    wiki pages, digest and summary, the reader's aids (explainer, questions,
+    critical thinking), a draft post for X about the source, the index."""
 
     @workflow.run
     async def run(self, request: DistillRequest) -> DistilledEntry:
@@ -58,7 +62,7 @@ class DistillWorkflow:
             await _written(stage, {name: page_prompt(name, entry) for name in names})
         await _index_written_and_verified(entry)
         path = await _filed_path(entry)
-        _status(f"done: {path}")
+        log(f"done: {path}")
         return DistilledEntry(path=path, plan=plan, fetched=fetched)
 
 
@@ -78,7 +82,7 @@ def distill_job(name: str, prompt: str) -> Job:
 
 async def _fetched(request: DistillRequest, run_id: str) -> FetchedSource:
     """Source fetched under this run's work dir."""
-    _status(f"fetching {request.url}")
+    log(f"fetching {request.url}")
     cfg = settings.fetch_activity
     return await workflow.execute_activity(
         fetch_source,
@@ -91,7 +95,7 @@ async def _fetched(request: DistillRequest, run_id: str) -> FetchedSource:
 
 async def _planned(request: DistillRequest, fetched: FetchedSource, run_date: str) -> EntryPlan:
     """Plan job stating where the entry lives."""
-    _status(f"planning the entry for *{fetched.title}* ({len(fetched.chunks)} chunks)")
+    log(f"planning the entry for *{fetched.title}* ({len(fetched.chunks)} chunks)")
     done = await run_job_with_structured_output(
         distill_job("plan", plan_prompt(request, fetched, run_date)), EntryPlan.model_json_schema()
     )
@@ -104,7 +108,7 @@ async def _index_written_and_verified(entry: Entry) -> None:
     problems: list[str] = []
     for attempt in range(1, attempts + 1):
         await _written("index", {f"index/{attempt}": index_prompt(entry, problems)})
-        _status(f"index: verifying, attempt {attempt} of {attempts}")
+        log(f"index: verifying, attempt {attempt} of {attempts}")
         problems = await _verified(entry.plan)
         if not problems:
             return
@@ -116,10 +120,11 @@ async def _index_written_and_verified(entry: Entry) -> None:
 
 
 async def _filed_path(entry: Entry) -> str:
-    """Final folder: under the topic via the file job, else the plan folder."""
-    if not entry.request.topic:
+    """The entry's folder; with a topic root the file job lists it in the
+    topic page first."""
+    if not entry.request.root:
         return entry.plan.research_dir
-    _status(f"filing the entry under {entry.request.topic}")
+    log(f"listing the entry in {entry.request.topic}")
     done = await run_job_with_structured_output(
         distill_job("file", page_prompt("file", entry)), FiledEntry.model_json_schema()
     )
@@ -129,7 +134,7 @@ async def _filed_path(entry: Entry) -> str:
 async def _written(stage: str, pages: dict[str, str]) -> None:
     """Every page's job at once; the status line counts them in as they finish."""
     written: list[str] = []
-    _status(_progress(stage, written, pages))
+    log(_progress(stage, written, pages))
     await asyncio.gather(
         *(
             _written_and_counted(stage, name, prompt, written, pages)
@@ -144,7 +149,7 @@ async def _written_and_counted(
     """One job of a stage, then the status line with it counted in."""
     await run_job_or_fail(distill_job(name, prompt))
     written.append(name)
-    _status(_progress(stage, written, pages))
+    log(_progress(stage, written, pages))
 
 
 def _progress(stage: str, written: list[str], pages: dict[str, str]) -> str:
@@ -163,8 +168,3 @@ async def _verified(plan: EntryPlan) -> list[str]:
         retry_policy=RetryPolicy(maximum_attempts=cfg.max_attempts),
         summary=plan.slug,
     )
-
-
-def _status(line: str) -> None:
-    """Status line on the run's page in the UI."""
-    workflow.set_current_details(line)

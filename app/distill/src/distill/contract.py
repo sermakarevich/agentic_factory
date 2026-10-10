@@ -1,4 +1,5 @@
 from enum import StrEnum
+from pathlib import Path
 
 from factory_settings import vault
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
@@ -14,10 +15,6 @@ class DistillRequest(BaseModel):
         default_factory=lambda: settings.chunking.chars_default,
         description="Target characters per chunk, kept within the chunking bounds.",
     )
-    topic: str = Field(
-        default="",
-        description="snake_case research topic; when set the entry is filed under it.",
-    )
     research_target: str = Field(
         default="", description="Free text recorded as a Research-Target provenance line."
     )
@@ -27,23 +24,29 @@ class DistillRequest(BaseModel):
         "job derives research/<PascalName> or investment/<date>-<PascalName>.",
     )
     root: str = Field(
-        default_factory=lambda: str(vault.research_topics_dir()),
-        description="Absolute research_topics root the topic folder is under.",
+        default="",
+        description="Absolute topic folder the entry is written into as `<root>/<PascalName>` "
+        "and listed in `<root>/<topic>.md`; when empty the plan job derives the shelf.",
     )
 
     @field_validator("root")
     @classmethod
     def root_is_absolute(cls, root: str) -> str:
-        """The root, `~` expanded, an absolute path."""
-        return vault.chosen_root(root)
+        """The root, `~` expanded, an absolute path; empty when not asked for."""
+        return vault.chosen_root(root) if root else ""
+
+    @property
+    def topic(self) -> str:
+        """The topic's name: the root folder's basename, empty without a root."""
+        return Path(self.root).name if self.root else ""
 
     @model_validator(mode="after")
     def target_dir_is_absolute_and_final(self) -> "DistillRequest":
-        """A target dir is absolute and final: a topic would move it away again."""
+        """A target dir is absolute and final: a root would be a second home."""
         if self.target_dir and not self.target_dir.startswith("/"):
             raise ValueError(f"target_dir must be an absolute path, got {self.target_dir!r}")
-        if self.target_dir and self.topic:
-            raise ValueError("target_dir and topic cannot both be set: pick one home")
+        if self.target_dir and self.root:
+            raise ValueError("target_dir and root cannot both be set: pick one home")
         return self
 
 
@@ -114,6 +117,6 @@ class EntryPlan(BaseModel):
 
 
 class FiledEntry(BaseModel):
-    """What the file job states: the entry's final folder under its topic."""
+    """What the file job states: the entry's folder, listed in the topic page."""
 
     path: str

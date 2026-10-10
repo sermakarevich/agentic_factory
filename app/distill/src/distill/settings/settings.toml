@@ -39,5 +39,9 @@ min_section_chars = 400 # a section shorter than this is folded into its neighbo
 badges_only_chars = 60  # a README section with less real text than this is badges, not content
 slug_chars = 48         # longest kebab-case stem of a chunk file, after its number
 
+[post]
+x_posts = "knowledge/media/x/posts"   # the author's own X posts, relative to the vault's workdir: the voice the post job matches
+max_chars = 1000                       # the longest X post the post job writes (Premium long post; the first 280 chars stand alone)
+
 [verify]
 min_bytes = 500   # an entry file at or below this size counts as missing

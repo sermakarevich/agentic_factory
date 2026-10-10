@@ -26,7 +26,7 @@ def plan_prompt(request: DistillRequest, fetched: FetchedSource, run_date: str) 
 
 
 def page_prompt(name: str, entry: Entry) -> str:
-    """One reader page: digest, summary, explainer, questions, critical_thinking, file."""
+    """One reader page: digest, summary, explainer, questions, critical_thinking, x_post, file."""
     return _rendered(
         FOLDER,
         _template(name, entry.fetched.kind),
@@ -85,9 +85,11 @@ def _values(
         "research_target": request.research_target,
         "research": str(vault.research_dir()),
         "investment": str(vault.investment_dir()),
-        "topic_dir": str(Path(request.root) / request.topic),
+        "root": request.root,
         "target_dir": request.target_dir,
         "pdf_mb": f"{settings.entry.pdf_copy_max_bytes / 1_000_000:g}",
+        "x_posts": str(vault.workdir() / settings.post.x_posts),
+        "post_max_chars": settings.post.max_chars,
         "min_bytes": settings.verify.min_bytes,
         "closing": _closing(fetched.kind),
         "problems": "",
@@ -112,9 +114,12 @@ def _closing(kind: str) -> str:
 
 
 def _folder_section(request: DistillRequest, values: dict[str, object]) -> str:
-    """Fixed folder when the request names one, derived routing otherwise."""
+    """Fixed folder when the request names one, a folder under the topic
+    root when it names a root, derived shelf routing otherwise."""
     if request.target_dir:
         return _rendered(FOLDER, "plan_folder_fixed", values)
+    if request.root:
+        return _rendered(FOLDER, "plan_folder_root", values)
     return _rendered(FOLDER, "plan_folder_derived", values)
 
 

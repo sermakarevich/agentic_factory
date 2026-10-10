@@ -13,7 +13,7 @@ Run work dir (absolute): $work_dir
    - Heading: # $title, then 2–3 orientation sentences.
    - ## How to work through this (summary ~2 min → digest ~10 min → wiki pages).
    - ## Read This Folder (links to summary, digest, explainer, critical_thinking,
-     questions).
+     questions, x_post — the draft post for X about this source).
    - ## Wiki table | Page | Covers | with one row per wiki/*.md in order.
    - ## Original Source (link to $url and the local copy source/source.md).
    - Link only to files, never to a folder: write [01](wiki/01-<stem>.md), not
