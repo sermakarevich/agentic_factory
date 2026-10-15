@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -31,12 +32,22 @@ def test_env_overrides_a_nested_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_every_role_has_the_coder_asked_for() -> None:
-    assert (settings.structurer.provider, settings.structurer.model) == (
+    """The shipped defaults, read from `settings.toml` itself: what a machine
+    overrides them to (`settings.local.toml`, the sanctioned way) is not this
+    test's business. The timeout relation must hold whatever the override."""
+    shipped = tomllib.loads((FOLDER / "settings.toml").read_text(encoding="utf-8"))
+    assert (shipped["structurer"]["provider"], shipped["structurer"]["model"]) == (
         "claude",
         "claude-fable-5-1",
     )
-    assert (settings.researcher.provider, settings.researcher.model) == ("claude", "opus")
-    assert settings.linker.provider == "opencode"
-    assert (settings.writer.provider, settings.writer.model) == ("claude", "claude-fable-5-1")
+    assert (shipped["researcher"]["provider"], shipped["researcher"]["model"]) == (
+        "claude",
+        "opus",
+    )
+    assert shipped["linker"]["provider"] == "opencode"
+    assert (shipped["writer"]["provider"], shipped["writer"]["model"]) == (
+        "claude",
+        "claude-fable-5-1",
+    )
     for role in (settings.structurer, settings.researcher, settings.linker, settings.writer):
         assert role.timeout_sec > role.stall_sec > 0
