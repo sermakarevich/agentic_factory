@@ -6,13 +6,14 @@ from string import Template
 
 from factory_settings import vault
 
-from tutorial.contract import Chapter, ChapterOutcome
+from tutorial.contract import Chapter, ChapterOutcome, Format
 from tutorial.plan import SPECS
 from tutorial.run import INDEX, PLAN, PROJECT, Tutorial
 from tutorial.settings.load import settings
 
 FOLDER = Path(__file__).parent
 HOUSE_STYLE = "house_style"  # the template pasted into every other one
+FORMAT_MEANING = {Format.md: "a markdown page", Format.ipynb: "a Jupyter notebook"}
 
 
 def prompt(
@@ -34,7 +35,9 @@ def values(
     return {
         "topic": request.topic,
         "level": request.level,
-        "formats": ", ".join(item.value for item in request.formats),
+        "formats": _formats_line(request.formats),
+        "format_rule": _format_rule(request.formats),
+        "chapter_files": _chapter_files_line(request.formats),
         "name": request.name,
         "root": tutorial.root,
         "folder": str(tutorial.folder),
@@ -57,6 +60,37 @@ def values(
         "others": _bullets(tutorial, tutorial.others_of(chapter) if chapter else []),
         "problems": "\n".join(f"- {problem}" for problem in problems) or "- (none)",
     }
+
+
+def _chapter_files_line(formats: list[Format]) -> str:
+    """The chapter's own file, named the way the formats allow: a lone format
+    has exactly one file, and "and/or" invites the other."""
+    names = [f"`NN_<slug>.{item.value}`" for item in formats]
+    return names[0] if len(names) == 1 else " and/or ".join(names)
+
+
+def _formats_line(formats: list[Format]) -> str:
+    """The allowed formats and what each means; a lone format is named as the
+    only one there is, because that is what it is."""
+    named = ", ".join(item.value for item in formats)
+    meanings = ", ".join(f"{item.value} = {FORMAT_MEANING[item]}" for item in formats)
+    if len(formats) == 1:
+        return f"{named} only ({FORMAT_MEANING[formats[0]]})"
+    return f"{named} ({meanings})"
+
+
+def _format_rule(formats: list[Format]) -> str:
+    """What the designer is told about choosing formats. With one allowed there
+    is nothing to choose, and inviting a choice is what made a designer plan a
+    notebook for an md-only run and throw away the whole design job (2026-10-15);
+    several are a real choice, with what each is for."""
+    if len(formats) == 1:
+        return f"Every chapter is written as {formats[0].value}: there is no format to choose."
+    return (
+        "Pick the formats per chapter from the allowed ones: md for reading and\n"
+        "setup chapters, ipynb where the reader explores data or results step by\n"
+        "step, both where both help."
+    )
 
 
 def _notebook_command() -> str:

@@ -110,6 +110,31 @@ def test_the_designer_gets_the_allowed_formats_and_both_examples(vault_dir: Path
     assert f"`{vault_dir}/{TEACHING}/project/notebooks/evals_primer.ipynb`" in text
 
 
+def test_a_lone_allowed_format_is_stated_as_a_fact_not_a_choice(vault_dir: Path) -> None:
+    """The run that failed for real allowed md only, and the prompt still asked
+    the designer to pick the formats per chapter — it picked ipynb, and the plan
+    stopped the workflow after the whole design job was paid for."""
+    only_md = TUTORIAL.model_copy(
+        update={"request": TUTORIAL.request.model_copy(update={"formats": [Format.md]})}
+    )
+
+    text = prompt("design", only_md)
+
+    assert "Allowed chapter formats: md only (a markdown page)" in text
+    assert "Every chapter is written as md: there is no format to choose." in text
+    assert "Pick the formats per chapter" not in text
+    # its own file is named as the one format, not "md and/or ipynb"
+    assert "`NN_<slug>.md`, plus any file" in text
+    assert "and/or `NN_<slug>.ipynb`" not in text
+
+
+def test_two_formats_are_still_a_choice(vault_dir: Path) -> None:
+    text = prompt("design", TUTORIAL)
+
+    assert "Pick the formats per chapter from the allowed ones" in text
+    assert "there is no format to choose" not in text
+
+
 @pytest.mark.parametrize("name", ["design", "write", "rewrite", "review", "finish"])
 def test_every_teaching_job_reads_the_rules_from_the_vault(name: str, vault_dir: Path) -> None:
     assert f"`{vault_dir}/skills/tutorial/rules.md`" in prompt(name, TUTORIAL, CHAPTER)

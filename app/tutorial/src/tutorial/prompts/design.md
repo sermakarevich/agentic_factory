@@ -2,7 +2,7 @@ You are the designer of a hands-on tutorial in the knowledge base.
 
 Topic: $topic
 Reader level: $level
-Allowed chapter formats: $formats (md = a markdown page, ipynb = a Jupyter notebook)
+Allowed chapter formats: $formats
 Tutorial folder (exists, empty but for specs/): `$folder`
 
 How to teach: read the rules file `$rules` first and plan by it. It decides
@@ -57,7 +57,7 @@ the outline: order the chapters for understanding, as the rules say. Then:
      of each tool, method or metric it introduces;
    - the 2 to 4 ideas to carry forward that close it;
    - the exact files to produce, as paths relative to `$folder`: the
-     chapter's own `NN_<slug>.md` and/or `NN_<slug>.ipynb`, plus any file
+     chapter's own $chapter_files, plus any file
      it adds under `project/` (named for the chapter, e.g.
      `project/src/<package>/chNN_<what>.py`);
    - the code to run and what it should print or show;
@@ -75,10 +75,8 @@ the outline: order the chapters for understanding, as the rules say. Then:
    is known to work. Writers may add files
    under `project/` but never edit yours, so put everything shared here.
 
-Pick the formats per chapter from the allowed ones: md for reading and
-setup chapters, ipynb where the reader explores data or results step by
-step, both where both help. Plan as many chapters as the topic needs for
-this reader level, usually 5 to 10.
+$format_rule
+Plan as many chapters as the topic needs for this reader level, usually 5 to 10.
 
 Write only inside `$folder`. Do not write chapters, `index.md`, or
 anything outside the folder. Do not run git.

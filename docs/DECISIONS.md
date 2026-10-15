@@ -947,3 +947,25 @@ sources one module per kind** (Oct 1).
 - **Tutorials default to the intermediate reader** (Oct 3). `[tutorial] level`
   is `intermediate`; `--level beginner` or `advanced` still picks per run.
   Most tutorials are written for readers who know the basics.
+- **The chapter format is code's, not the designer's** (2026-10-15). A
+  tutorial's allowed formats are a closed set the request already fixes, so
+  `formatted_plan` applies it as the plan is read: a chapter planned outside
+  the request — a notebook for an exploration chapter while the run allows
+  `md` alone — is rewritten to the allowed format, and its own file in
+  `outputs` follows, which is what carries the format downstream (the writer
+  is told to write exactly the files in that list). The design job states a
+  plan; the code decides the field it was handed. The check stays the
+  invariant it always was: `plan_problems` still refuses a repeated number,
+  slug, spec path or output, an empty plan, a spec that is not `specs/*.md`
+  and a chapter file missing from its outputs — problems code cannot invent a
+  fix for. Rejected: re-asking the designer with the problems (spends a
+  second design job on a field the request fixed before the first one
+  started), and failing the run as it did before, which cost two real runs
+  ~$0.036 and six minutes of a coder slot each to discover a format the
+  request had already decided. The design prompt says the same thing the code
+  does: with one allowed format it states it as a fact (`md only`, "every
+  chapter is written as md: there is no format to choose", the chapter's own
+  file named as the one it is) instead of "pick the formats per chapter from
+  the allowed ones", which is what invited the notebook in the first place —
+  and what left the specs and the `project/` scaffold (jupyter in the
+  `pyproject.toml`) describing a notebook for chapters that are markdown.

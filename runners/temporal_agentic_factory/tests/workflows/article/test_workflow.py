@@ -18,6 +18,7 @@ from article.contract import (
     SectionKind,
 )
 from article.run import Article
+from article.settings.load import settings as article_settings
 from factory_settings.vault import workdir
 from temporalio import activity, workflow
 from temporalio.client import WorkflowFailureError
@@ -275,11 +276,22 @@ async def test_every_job_runs_in_the_story_order_on_its_role() -> None:
     assert names[0] == "structure" and names[-2:] == ["links", "write"]
     assert sorted(names[1:3]) == ["research/01", "research/02"]  # no job for the pointer, 03
     assert len(names) == 5
+    # Each job runs on its role's coder, whatever this machine overrides that to
+    # (settings.local.toml is the sanctioned way to change it per machine).
     by_name = {job.name: (job.provider, job.model) for job in jobs}
-    assert by_name["structure"] == ("claude", "claude-fable-5-1")
-    assert by_name["research/01"] == ("claude", "opus")
-    assert by_name["links"][0] == "opencode"
-    assert by_name["write"] == ("claude", "claude-fable-5-1")
+    assert by_name["structure"] == (
+        article_settings.structurer.provider,
+        article_settings.structurer.model,
+    )
+    assert by_name["research/01"] == (
+        article_settings.researcher.provider,
+        article_settings.researcher.model,
+    )
+    assert by_name["links"][0] == article_settings.linker.provider
+    assert by_name["write"] == (
+        article_settings.writer.provider,
+        article_settings.writer.model,
+    )
 
 
 async def test_a_structure_that_cannot_be_researched_stops_the_run(

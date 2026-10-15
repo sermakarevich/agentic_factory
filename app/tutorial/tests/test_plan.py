@@ -5,7 +5,13 @@ whose own files are missing from its outputs."""
 import pytest
 
 from tutorial.contract import Chapter, Format, TutorialPlan
-from tutorial.plan import chapter_files, outside_problem, plan_problems, relative_plan
+from tutorial.plan import (
+    chapter_files,
+    formatted_plan,
+    outside_problem,
+    plan_problems,
+    relative_plan,
+)
 
 BOTH = [Format.md, Format.ipynb]
 
@@ -49,6 +55,79 @@ def test_a_format_not_allowed_is_refused() -> None:
     plan = _plan(_chapter(0, "setup", formats=[Format.ipynb], outputs=["00_setup.ipynb"]))
 
     assert plan_problems(plan, [Format.md]) == ["chapter 00: format ipynb is not allowed"]
+
+
+def test_a_chapter_planned_in_a_forbidden_format_is_written_as_the_allowed_one() -> None:
+    """The run that failed for real: the request allows md, the designer
+    planned chapter 03 as a notebook. Code owns the format, so the chapter
+    becomes md and the run goes on instead of failing after the specs and the
+    project scaffold were paid for."""
+    plan = _plan(
+        _chapter(0, "setup"),
+        _chapter(
+            3,
+            "browse",
+            formats=[Format.ipynb],
+            outputs=["03_browse.ipynb", "project/src/demo/ch03_browse.py"],
+        ),
+    )
+
+    fixed = formatted_plan(plan, [Format.md])
+
+    chapter = fixed.chapters[1]
+    assert chapter.formats == [Format.md]
+    assert chapter.outputs == ["03_browse.md", "project/src/demo/ch03_browse.py"]
+    assert plan_problems(fixed, [Format.md]) == []
+
+
+def test_only_the_allowed_formats_a_chapter_keeps_survive() -> None:
+    """A chapter written as both, when the run allows one: the other format and
+    its file go, the project file it also produces stays."""
+    plan = _plan(
+        _chapter(
+            1,
+            "explore",
+            formats=BOTH,
+            outputs=["01_explore.md", "01_explore.ipynb", "project/src/demo/ch01.py"],
+        )
+    )
+
+    fixed = formatted_plan(plan, [Format.md])
+
+    assert fixed.chapters[0].formats == [Format.md]
+    assert fixed.chapters[0].outputs == ["01_explore.md", "project/src/demo/ch01.py"]
+    assert plan_problems(fixed, [Format.md]) == []
+
+
+def test_a_chapter_naming_no_allowed_format_falls_back_to_the_first() -> None:
+    """A chapter with no format at all cannot be written; it gets the request's
+    first format rather than stopping the run."""
+    plan = _plan(_chapter(2, "panels", formats=[], outputs=[]))
+
+    fixed = formatted_plan(plan, [Format.md, Format.ipynb])
+
+    assert fixed.chapters[0].formats == [Format.md]
+    assert fixed.chapters[0].outputs == ["02_panels.md"]
+    assert "chapter 02: no format" not in plan_problems(fixed, BOTH)
+
+
+def test_a_plan_already_inside_the_request_is_left_alone() -> None:
+    plan = _plan(_chapter(0, "setup"), _chapter(1, "explore", formats=BOTH))
+
+    fixed = formatted_plan(plan, BOTH)
+
+    assert [item.formats for item in fixed.chapters] == [[Format.md], BOTH]
+    assert fixed.chapters[1].outputs == ["01_explore.md", "01_explore.ipynb"]
+
+
+def test_what_code_cannot_repair_still_stops_the_run() -> None:
+    """Normalising the formats leaves the structural problems alone."""
+    plan = _plan(_chapter(1, "one", formats=[Format.ipynb]), _chapter(1, "one"))
+
+    fixed = formatted_plan(plan, [Format.md])
+
+    assert fixed.chapters[0].formats == [Format.md]
+    assert "chapter number '01' is used 2 times" in plan_problems(fixed, [Format.md])
 
 
 def test_a_chapter_with_no_format_is_refused() -> None:

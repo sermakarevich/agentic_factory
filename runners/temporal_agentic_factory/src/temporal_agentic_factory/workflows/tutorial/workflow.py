@@ -26,7 +26,7 @@ with workflow.unsafe.imports_passed_through():
         TutorialPlan,
         TutorialRequest,
     )
-    from tutorial.plan import plan_problems, relative_plan
+    from tutorial.plan import formatted_plan, plan_problems, relative_plan
     from tutorial.prompts.prompt import prompt
     from tutorial.review import Next, after_review
     from tutorial.run import Tutorial
@@ -127,6 +127,7 @@ async def designed(tutorial: Tutorial) -> Tutorial:
     )
     stated_plan, spend = await stated(job, TutorialPlan)
     plan = relative_plan(stated_plan, str(tutorial.folder))
+    plan = formatted_plan(plan, tutorial.request.formats)
     problems = plan_problems(plan, tutorial.request.formats)
     if problems:
         raise ApplicationError(

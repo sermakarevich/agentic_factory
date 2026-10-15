@@ -39,6 +39,41 @@ def plan_problems(plan: TutorialPlan, allowed: list[Format]) -> list[str]:
     ]
 
 
+def formatted_plan(plan: TutorialPlan, allowed: list[Format]) -> TutorialPlan:
+    """The plan with every chapter written in a format the request allows.
+
+    The allowed formats are known before the job starts, so code owns this
+    field: the designer only proposes. A chapter planned as a notebook while
+    the run allows `md` alone is corrected here — the chapter and its own file
+    list both — instead of failing the run after the specs and the project
+    scaffold are already paid for. The writer is told to write exactly the
+    files in `outputs`, so rewriting that list is what carries the format on.
+
+    `allowed` holds at least one format; the request refuses an empty list.
+    """
+    return plan.model_copy(
+        update={"chapters": [_formatted_chapter(item, allowed) for item in plan.chapters]}
+    )
+
+
+def _formatted_chapter(chapter: Chapter, allowed: list[Format]) -> Chapter:
+    """One chapter: its allowed formats, and its own files following them.
+    Files another stage or the project owns are left where they are."""
+    formats = _kept_formats(chapter.formats, allowed)
+    own = set(chapter_files(chapter))
+    others = [path for path in chapter.outputs if path not in own]
+    return chapter.model_copy(
+        update={"formats": formats, "outputs": [*_own_files(chapter, formats), *others]}
+    )
+
+
+def _kept_formats(formats: list[Format], allowed: list[Format]) -> list[Format]:
+    """The chapter's formats the request allows, each once, in its own order;
+    the request's first format when the chapter named none that is."""
+    kept = [item for item in dict.fromkeys(formats) if item in allowed]
+    return kept or [allowed[0]]
+
+
 def chapter_problems(chapter: Chapter, allowed: list[Format]) -> list[str]:
     """Every reason one chapter cannot be written as planned."""
     label = f"chapter {chapter.label}"
@@ -58,7 +93,12 @@ def chapter_problems(chapter: Chapter, allowed: list[Format]) -> list[str]:
 
 def chapter_files(chapter: Chapter) -> list[str]:
     """`NN_<slug>.md`, `NN_<slug>.ipynb`: the chapter's own files, one per format."""
-    return [f"{chapter.label}_{chapter.slug}.{item.value}" for item in chapter.formats]
+    return _own_files(chapter, chapter.formats)
+
+
+def _own_files(chapter: Chapter, formats: list[Format]) -> list[str]:
+    """`NN_<slug>.<format>` for each of `formats`: the chapter's own files."""
+    return [f"{chapter.label}_{chapter.slug}.{item.value}" for item in formats]
 
 
 def outside_problem(path: str) -> str:

@@ -201,3 +201,30 @@ async def test_a_plan_that_cannot_be_built_stops_before_any_writer(monkeypatch: 
     cause = raised.value.cause
     assert isinstance(cause, ApplicationError) and cause.type == "BadPlan"
     assert [job.name for job in jobs] == ["design"]
+
+
+async def test_a_chapter_planned_in_a_forbidden_format_is_written_as_the_allowed_one(
+    monkeypatch: Any,
+) -> None:
+    """The designer plans a notebook while the run allows md only: code owns
+    the format, so the chapter is written as md and the run finishes — it does
+    not die after the designer was already paid for (the real failure)."""
+    notebook = PLAN.model_copy(
+        update={
+            "chapters": [
+                _chapter(1, "setup").model_copy(
+                    update={"formats": [Format.ipynb], "outputs": ["01_setup.ipynb"]}
+                ),
+                _chapter(2, "panels"),
+                _chapter(3, "alerts"),
+            ]
+        }
+    )
+    monkeypatch.setitem(designed, "plan", notebook)
+    request = _request().model_copy(update={"formats": [Format.md]})
+
+    result = await _run(request)
+
+    assert result.chapters[0].status == ChapterStatus.done
+    writer = next(job for job in jobs if job.name == "write/01")
+    assert "/01_setup.md" in writer.prompt and "01_setup.ipynb" not in writer.prompt
