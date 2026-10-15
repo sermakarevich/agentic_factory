@@ -502,7 +502,7 @@ Nothing calls a model after the coder.
 The first workflow with a chain of jobs, ported from fleet's summarise
 flow: one source (YouTube, X, PDF, arXiv, article, GitHub repo) becomes a
 knowledge-base entry (summary, digest, wiki pages, explainer, questions,
-critical thinking, a draft X post, index) in the vault at `~/.ai`.
+critical thinking, a draft X post, index) in the vault at `~/ai`.
 
 It is split in two places, by the rule that a runner holds no domain
 logic:
