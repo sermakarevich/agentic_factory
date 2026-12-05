@@ -11,7 +11,7 @@ class AskedJob(BaseModel):
     """A job as the coder is asked it, and the command it submits with."""
 
     job: Job = Field(description="The prompt with the submit request, the command allowed.")
-    command: str = Field(description="`af output submit <session-id>`, ready to run.")
+    command: str = Field(description="The shell command or MCP tool that submits the result.")
 
 
 async def ask_for_submission(
@@ -30,7 +30,13 @@ async def ask_for_submission(
 def asked_job(job: Job, schema: Schema, af: str, harness: Harness) -> AskedJob:
     """The job with the submit request in its prompt and, when it restricts
     its tools, the submit command allowed by its coder's rule."""
-    command = submit_command(af, job.session_id)
-    tools = harness.tools_with_command(job.tools, command_prefix(af))
-    prompt = wrap_prompt(job.prompt, schema, command)
-    return AskedJob(job=job.model_copy(update={"prompt": prompt, "tools": tools}), command=command)
+    if harness.submission_tool:
+        command = harness.submission_tool
+        prompt = wrap_prompt(job.prompt, schema, command, tool=True)
+        updated = job.model_copy(update={"prompt": prompt, "submit_with_tool": True})
+    else:
+        command = submit_command(af, job.session_id)
+        tools = harness.tools_with_command(job.tools, command_prefix(af))
+        prompt = wrap_prompt(job.prompt, schema, command)
+        updated = job.model_copy(update={"prompt": prompt, "tools": tools})
+    return AskedJob(job=updated, command=command)

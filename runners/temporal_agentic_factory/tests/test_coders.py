@@ -17,6 +17,7 @@ async def test_one_worker_per_provider_on_its_queue_with_its_limit() -> None:
     providers = {
         "claude": ProviderSettings(max_concurrent=1),
         "opencode": ProviderSettings(max_concurrent=5),
+        "codex": ProviderSettings(max_concurrent=1),
     }
     async with await WorkflowEnvironment.start_time_skipping(
         data_converter=pydantic_data_converter
@@ -26,6 +27,7 @@ async def test_one_worker_per_provider_on_its_queue_with_its_limit() -> None:
     assert [(c["task_queue"], c["max_concurrent_activities"]) for c in configs] == [
         (coder_queue("claude"), 1),
         (coder_queue("opencode"), 5),
+        (coder_queue("codex"), 1),
     ]
     for config in configs:
         assert [getattr(fn, "__name__", "") for fn in config["activities"]] == ["execute_job"]

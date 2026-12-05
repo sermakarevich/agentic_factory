@@ -5,11 +5,12 @@ from typing import Annotated, Any
 import typer
 from temporalio.client import WorkflowHandle
 
+from agentic_factory.failure import JobFailed
 from agentic_factory.job.coders.catalog import harness_for
 from agentic_factory.job.contract import Job
 from agentic_factory.job.defaults import with_default_model
 from agentic_factory.job.outcome import JobOutcome
-from temporal_agentic_factory.cli.errors import run_coro
+from temporal_agentic_factory.cli.errors import fail, run_coro
 from temporal_agentic_factory.cli.ids import new_id
 from temporal_agentic_factory.cli.options import absolute, given, schema, tool_list
 from temporal_agentic_factory.cli.providers import refuse_unconfigured
@@ -58,7 +59,12 @@ def run(
     }
     job = Job(name=name, prompt=prompt, workdir=absolute(workdir), **given(options))
     refuse_unconfigured(job.provider)
-    job = with_default_model(job, harness_for(job.provider))  # so the UI shows the model
+    harness = harness_for(job.provider)
+    try:
+        harness.validate_job(job)
+    except JobFailed as error:
+        fail(str(error))
+    job = with_default_model(job, harness)  # so the UI shows the model
     output_schema = schema(structured_output) if structured_output is not None else None
     request = JobRequest(job=job, output_schema=output_schema)
     wid = new_id("job", job.name, workflow_id)

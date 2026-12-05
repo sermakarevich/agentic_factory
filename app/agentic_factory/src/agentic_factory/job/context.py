@@ -1,3 +1,4 @@
+import asyncio
 from asyncio.subprocess import DEVNULL
 from datetime import UTC, datetime
 
@@ -6,6 +7,7 @@ from agentic_factory.event import Event, EventKind
 from agentic_factory.failure import ContextPressure
 from agentic_factory.job.coders.harness import Harness
 from agentic_factory.job.contract import Job
+from agentic_factory.job.process.kill import kill_process
 from agentic_factory.job.process.spawn import start_process
 from agentic_factory.job.process.tail import tail_of
 from agentic_factory.settings.load import settings
@@ -28,7 +30,13 @@ async def compact(harness: Harness, job: Job, session_id: str, callback: Callbac
 async def _compaction_outcome(harness: Harness, job: Job, session_id: str) -> str:
     """`requested`, or `failed:` with the tail of what the command said."""
     proc = await start_process(harness.compact_command(session_id), job.workdir, stdout=DEVNULL)
-    _, stderr = await proc.communicate()
+    limit = min(job.stall_sec, job.timeout_sec)
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=limit)
+    except TimeoutError:
+        return f"failed: compaction exceeded {limit}s"
+    finally:
+        await kill_process(proc, settings.job.exit_wait_sec)
     if proc.returncode == 0:
         return "requested"
     return f"failed: {tail_of(stderr)}"

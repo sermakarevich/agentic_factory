@@ -4,7 +4,7 @@
 #   - a .env file in the repo root, read on start.
 
 [job]
-provider = "opencode"         # the harness that runs it: claude | opencode
+provider = "opencode"         # the harness that runs it: claude | opencode | codex
 timeout_sec = 3600
 stall_sec = 600               # no output for this long = kill
 exit_wait_sec = 30            # how long a coder may take to exit after its output closed, or after a kill
@@ -21,6 +21,9 @@ default_model = "opencode-go/muse-spark-1.3-contributor"
 [harness.claude]
 default_model = "sonnet"
 autocompact_min_tokens = 100000  # the least claude accepts for --autocompact (100k to 1M); compact_at_tokens is raised to it
+
+[harness.codex]
+default_model = ""  # empty uses the Codex worker's configured model
 
 [step.judge]
 provider = "typesafe"         # which judge answers: typesafe

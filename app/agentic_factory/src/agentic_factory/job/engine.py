@@ -33,6 +33,8 @@ async def run(job: Job, callback: JobCallback, harness: Harness) -> JobResult:
     prompt goes to the coder as it is: the caller adds the submit request
     (`ask_for_submission`). The caller picks the harness (`harness_for`)."""
     job = with_default_model(job, harness)
+    if job.session_id:
+        harness.validate_job(job)
     ensure_workdir(job)
     job = await _with_session(job, harness)
     await callback.on_start(job)

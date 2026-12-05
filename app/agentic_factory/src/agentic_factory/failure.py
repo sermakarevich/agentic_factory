@@ -47,6 +47,12 @@ class CoderNotFound(JobFailed):
     retryable = False
 
 
+class UnsupportedJobTools(JobFailed):
+    """The harness cannot enforce the job's requested tool allow-list."""
+
+    retryable = False
+
+
 class SessionNotCreated(JobFailed):
     """The coder's session command ran but named no session."""
 

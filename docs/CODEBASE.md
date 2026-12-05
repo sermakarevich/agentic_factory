@@ -18,7 +18,7 @@ agentic_factory/
       justfile
       src/agentic_factory/    # event.py, failure.py, tokens.py, callback.py, logging_setup.py: what every layer shares
         job/                  # contract, callback, engine, session, continuation, ledger, usage, stats, context, outcome, record, defaults
-          coders/             # harness base, catalog, decode; claude/ and opencode/ (harness, stream)
+          coders/             # harness base, catalog, decode; claude/, opencode/ and codex/
           process/            # spawn, kill, environment, workdir, tail: the coder process
           report/             # contract (the report the coder submits), failure (the one code makes
                               # for a job the engine could not finish)

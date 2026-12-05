@@ -57,7 +57,7 @@ watcher, or by a schedule.
 
 Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with calls) and `job/` (contract, coders, and the loop that runs one). Engine-agnostic.
 
-- `Job` — what to run: provider (the harness: claude, opencode), model, `name` (what the job is
+- `Job` — what to run: provider (the harness: claude, opencode, codex), model, `name` (what the job is
   for, in a word or two; labels its activities in the UI and its failure), prompt, workdir, tools,
   timeout_sec, stall_sec, context_limit_tokens, `session_id` (session of an earlier try)
   and `session_tokens` (its last known context size).
@@ -89,8 +89,7 @@ Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with call
   live run. `new_session_command(workdir)` creates an empty session and
   `parse_session(stdout)` reads its id; an empty command means the coder
   takes an id we choose. All sync: pure translation, no process is started
-  here. The engine and callbacks are async. Each harness names its `default_model`. Implemented: opencode,
-  claude.
+  here. The engine and callbacks are async. Each harness names its `default_model`.
 - `Callback` (`callback.py`) — a base with one no-op method, `on_event(event)`,
   shared by steps and jobs. `JobCallback` (`job/callback.py`) adds the job's
   lifecycle: `on_start(job)` once the session is known and before the coder
@@ -147,10 +146,42 @@ Coder quirks learned from smoke runs (claude 2.1.x):
 - `result` carries the totals and `total_cost_usd` computed by claude, so
   nothing is summed in the harness; a stream without `result` is a crash.
 
+### Codex
+
+`codex app-server` speaks JSON-RPC over stdio. A subprocess adapter
+creates a persistent thread and adds an initialization item before the
+first try. Each try resumes that thread by ID. The harness translates
+stream notifications into job events and counts model request usage
+within that try. A compaction request waits for its turn to complete.
+
+Workflow jobs use a session-bound `factory.submit` MCP tool to send their
+report and structured output to the same validator used by
+`af output submit`. The shell runs with the workspace-write sandbox.
+Codex jobs reject an explicit `--tools` list.
+
+To enable Codex, install and authenticate Codex for the worker account.
+The adapter was developed against Codex CLI 0.174.0. Add this to the
+Temporal runner's `settings.local.toml`, or set
+`AF_PROVIDERS='@merge {codex={max_concurrent=1}}'` for the CLI and workers.
+
+```toml
+[providers.codex]
+max_concurrent = 1
+```
+
+For the pilot, run all main-queue runners and the Codex worker on one host
+under the same Codex configuration and state directory. Restart both
+worker roles after enabling the provider. Then run
+`af run job "Describe the repository" --provider codex` from the target
+workdir. Pass `--model` to select a model, or set
+`AF_HARNESS__CODEX__DEFAULT_MODEL` for a factory-wide choice. With neither,
+Codex uses its configured model.
+
 ## Continuation
 
 The session is chosen before the first try, so every try starts the coder
-the same way: `--session <id>` (opencode) or the session flags of claude.
+the same way: `--session <id>` (opencode), the session flags of claude, or
+`thread/resume` (Codex).
 Nothing on our side decides between "resume" and "start over"; the coder's
 session holds whatever the earlier try did, possibly nothing.
 

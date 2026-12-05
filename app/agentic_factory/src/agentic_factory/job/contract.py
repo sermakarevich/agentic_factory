@@ -10,7 +10,7 @@ class Job(BaseModel):
 
     provider: str = Field(
         default_factory=lambda: settings.job.provider,
-        description="Which harness runs it: claude | opencode.",
+        description="Which harness runs it: claude | opencode | codex.",
     )
     model: str = Field(default="", description="Empty = the harness's default model.")
     name: str = Field(
@@ -22,6 +22,9 @@ class Job(BaseModel):
     workdir: str
     tools: list[str] = Field(
         default_factory=list, description="Allowed tools; empty = coder default."
+    )
+    submit_with_tool: bool = Field(
+        default=False, description="Expose the harness's report submission tool for this job."
     )
     timeout_sec: int = Field(default_factory=lambda: settings.job.timeout_sec)
     stall_sec: int = Field(

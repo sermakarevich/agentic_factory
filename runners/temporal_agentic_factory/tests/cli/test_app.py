@@ -14,6 +14,7 @@ from temporal_agentic_factory.cli.errors import (
 )
 from temporal_agentic_factory.cli.ids import new_id
 from temporal_agentic_factory.settings.load import settings
+from temporal_agentic_factory.settings.model import ProviderSettings
 
 WORKFLOWS = ("job", "research", "distill", "tutorial", "write_article", "autocode")
 
@@ -136,6 +137,15 @@ def test_run_refuses_a_provider_with_no_settings_table() -> None:
     assert result.exit_code == 1
     assert "provider 'codex' has no [providers.codex] table" in result.output
     assert "configured: claude, opencode" in result.output
+
+
+def test_codex_refuses_an_explicit_tool_allow_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(settings.providers, "codex", ProviderSettings(max_concurrent=1))
+    result = CliRunner().invoke(
+        app, ["run", "job", "hi", "--provider", "codex", "--tools", "Read", "--detach"]
+    )
+    assert result.exit_code == 1
+    assert "codex" in result.output.lower() and "tool" in result.output.lower()
 
 
 def test_normalize_status_is_case_insensitive() -> None:

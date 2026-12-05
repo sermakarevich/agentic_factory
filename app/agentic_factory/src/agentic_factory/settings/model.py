@@ -4,7 +4,7 @@ from factory_settings.table import Table
 
 
 class JobSettings(Table):
-    provider: Literal["claude", "opencode"]
+    provider: Literal["claude", "opencode", "codex"]
     timeout_sec: int
     stall_sec: int
     exit_wait_sec: int
@@ -27,6 +27,7 @@ class ClaudeHarnessSettings(HarnessSettings):
 class HarnessesSettings(Table):
     opencode: HarnessSettings
     claude: ClaudeHarnessSettings
+    codex: HarnessSettings
 
 
 class TypeSafeSettings(Table):

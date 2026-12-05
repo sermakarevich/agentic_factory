@@ -14,6 +14,7 @@ class Harness(ABC):
     """
 
     default_model: ClassVar[str] = ""
+    submission_tool: ClassVar[str] = ""
     compacts_while_running: ClassVar[bool] = False
     """True when `compact_command` may run beside a live session (the coder
     queues it for its next step). False means the coder compacts by itself
@@ -22,6 +23,10 @@ class Harness(ABC):
     @abstractmethod
     def command(self, job: Job) -> list[str]:
         """Command line that starts the coder, including model, tools and session."""
+
+    def validate_job(self, job: Job) -> None:
+        """Raise a typed failure for a job this harness cannot run."""
+        return
 
     def new_session_command(self, workdir: str) -> list[str]:
         """Command that creates an empty session in `workdir` and prints it for
