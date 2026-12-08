@@ -13,11 +13,11 @@ RULES = [CleanRule(workflow_type="beads_poll", keep_completed=1, keep_failed=3)]
 
 
 async def test_a_run_cleans_with_its_rules_and_returns_the_summary() -> None:
-    seen: list[list[CleanRule]] = []
+    seen: list[tuple[list[CleanRule], int]] = []
 
     @activity.defn(name="clean_history")
-    async def clean_history(rules: list[CleanRule]) -> CleanSummary:
-        seen.append(rules)
+    async def clean_history(rules: list[CleanRule], max_deletes: int) -> CleanSummary:
+        seen.append((rules, max_deletes))
         return CleanSummary(types=[TypeCleaned(workflow_type="beads_poll", completed=4)])
 
     async with await WorkflowEnvironment.start_time_skipping(
@@ -29,9 +29,9 @@ async def test_a_run_cleans_with_its_rules_and_returns_the_summary() -> None:
         ):
             summary = await env.client.execute_workflow(
                 CleanerWorkflow.run,
-                CleanConfig(rules=RULES, timeout_sec=30),
+                CleanConfig(rules=RULES, max_deletes=5, timeout_sec=30),
                 id=f"cleaner-{uuid.uuid4()}",
                 task_queue=queue,
             )
-    assert seen == [RULES]
+    assert seen == [(RULES, 5)]
     assert summary.types == [TypeCleaned(workflow_type="beads_poll", completed=4)]

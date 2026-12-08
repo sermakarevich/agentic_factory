@@ -89,6 +89,7 @@ orphan_timeout_sec = 600  # an in_progress bead with no af marker and no workflo
 schedule_id = "cleaner"  # the Temporal Schedule `af cleaner start` owns; its runs are `cleaner-<time>`
 interval_sec = 60        # the schedule fires one clean this often; a clean still running skips the next
 timeout_sec = 300        # start-to-close of the clean activity: one listing per rule, then one delete per old run
+max_deletes = 100        # deletes one clean asks for per rule, oldest first; a delete only queues a server task and the run stays listed until it is done, so asking for every old run each clean floods the queue
 
 [[cleaner.rules]]
 workflow_type = "beads_poll"  # the only workflow type this rule touches

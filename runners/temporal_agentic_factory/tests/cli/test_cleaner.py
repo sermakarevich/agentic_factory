@@ -20,7 +20,7 @@ class FakeServer:
         self.exists = False
         self.started: list[tuple[str, str, int, CleanConfig]] = []
         self.deleted = 0
-        self.cleans: list[tuple[str, list[CleanRule]]] = []
+        self.cleans: list[tuple[str, list[CleanRule], int]] = []
 
     async def connect(self) -> "FakeServer":
         return self
@@ -54,8 +54,10 @@ class FakeServer:
             ),
         )
 
-    async def cleaned(self, client: object, namespace: str, rules: list[CleanRule]) -> CleanSummary:
-        self.cleans.append((namespace, rules))
+    async def cleaned(
+        self, client: object, namespace: str, rules: list[CleanRule], max_deletes: int
+    ) -> CleanSummary:
+        self.cleans.append((namespace, rules, max_deletes))
         return CleanSummary(types=[TypeCleaned(workflow_type="beads_poll", completed=3)])
 
 
@@ -80,7 +82,9 @@ def test_start_creates_the_schedule_with_the_configured_rules(server: FakeServer
         settings.temporal.task_queue,
         cfg.interval_sec,
     )
-    assert config == CleanConfig(rules=cfg.rules, timeout_sec=cfg.timeout_sec)
+    assert config == CleanConfig(
+        rules=cfg.rules, max_deletes=cfg.max_deletes, timeout_sec=cfg.timeout_sec
+    )
     assert {rule.workflow_type for rule in config.rules} == {"beads_poll", "cleaner"}
 
 
@@ -112,7 +116,9 @@ def test_run_cleans_once_with_the_configured_rules_and_prints_the_summary(
 ) -> None:
     result = CliRunner().invoke(app, ["cleaner", "run"])
     assert result.exit_code == 0, result.output
-    assert server.cleans == [(settings.temporal.namespace, settings.cleaner.rules)]
+    assert server.cleans == [
+        (settings.temporal.namespace, settings.cleaner.rules, settings.cleaner.max_deletes)
+    ]
     assert '"workflow_type": "beads_poll"' in result.output
     assert '"completed": 3' in result.output
 

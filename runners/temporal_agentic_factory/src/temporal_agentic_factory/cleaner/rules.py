@@ -4,7 +4,10 @@ Pure: no Temporal call. A run of another type, or one still running, is never
 selected, whatever the list holds. Completed and continued-as-new runs count
 as completed; every other closed status (failed, timed out, terminated,
 canceled) as failed. Each kind keeps its newest runs, by close time (start
-time when a run has none).
+time when a run has none). One clean asks for at most `max_deletes` deletes per
+rule, oldest first: a delete only queues a task on the server, so a run stays
+listed until that task is done, and asking again for every listed run each
+clean floods the queue faster than it drains.
 """
 
 from dataclasses import dataclass
@@ -45,12 +48,14 @@ class Selection[R: ListedRun]:
 
 
 class TypeCleaned(BaseModel):
-    """What a clean did to one workflow type: runs deleted by kind, and failed calls."""
+    """What a clean did to one workflow type: runs deleted by kind, failed calls,
+    and old runs left for a later clean by the `max_deletes` cap."""
 
     workflow_type: str
     completed: int = 0
     failed: int = 0
     errors: int = 0
+    left: int = 0
 
 
 class CleanSummary(BaseModel):
@@ -68,6 +73,17 @@ def runs_to_delete[R: ListedRun](runs: list[R], rule: CleanRule) -> Selection[R]
         completed=_newest_first(completed)[rule.keep_completed :],
         failed=_newest_first(failed)[rule.keep_failed :],
     )
+
+
+def capped[R: ListedRun](selection: Selection[R], limit: int) -> tuple[Selection[R], int]:
+    """At most `limit` of the selected runs, oldest first of either kind; and how many are left."""
+    oldest = _newest_first(selection.completed + selection.failed)[::-1][:limit]
+    kept = {id(run) for run in oldest}
+    left = len(selection.completed) + len(selection.failed) - len(oldest)
+    return Selection(
+        completed=[run for run in selection.completed if id(run) in kept],
+        failed=[run for run in selection.failed if id(run) in kept],
+    ), left
 
 
 def _closed_of_type(run: ListedRun, workflow_type: str) -> bool:

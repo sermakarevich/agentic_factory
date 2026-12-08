@@ -41,8 +41,9 @@ async def _started() -> bool:
 
 
 def configured_clean() -> CleanConfig:
-    """One run's rules and timeout from `[cleaner]`."""
-    return CleanConfig(rules=settings.cleaner.rules, timeout_sec=settings.cleaner.timeout_sec)
+    """One run's rules, delete cap and timeout from `[cleaner]`."""
+    cfg = settings.cleaner
+    return CleanConfig(rules=cfg.rules, max_deletes=cfg.max_deletes, timeout_sec=cfg.timeout_sec)
 
 
 @cleaner_app.command()
@@ -84,5 +85,8 @@ def run_once() -> None:
 
 
 async def _cleaned_json() -> str:
-    summary = await cleaned(await connect(), settings.temporal.namespace, settings.cleaner.rules)
+    cfg = settings.cleaner
+    summary = await cleaned(
+        await connect(), settings.temporal.namespace, cfg.rules, cfg.max_deletes
+    )
     return summary.model_dump_json(indent=2)
