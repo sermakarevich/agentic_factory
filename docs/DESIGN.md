@@ -1184,10 +1184,17 @@ calls failed. `af cleaner status` shows it in one line
   with no rule (`job`, `distill`, `research`, ...) are left to Temporal's
   namespace retention (24 h on the dev server), which still removes
   everything else.
+- **At most `max_deletes` per rule per clean** (100), oldest first; the rest
+  are counted as `left` in the summary (`... errors 0 left 1200`) and go in
+  later cleans. A delete only queues a task on the server: the run stays
+  listed until that task is done, so the next clean asks again for the same
+  run. Without the cap each clean re-requested every old run, the dev
+  server's task queue grew faster than it drained (1.5 M tasks, ~2,500 added
+  a minute against a few hundred done) and no run ever went away.
 - **Best effort.** A failed listing or delete is logged and counted in the
   summary's `errors`, never raised; the next run a minute later catches up.
 - **Rules travel in the input.** The schedule's action carries the rules and
-  the activity timeout (`CleanConfig`), so a run's behaviour is fixed when it
+  the delete cap and the activity timeout (`CleanConfig`), so a run's behaviour is fixed when it
   starts and a settings change takes `af cleaner restart`.
 - **Commands.** `af cleaner start` creates or replaces the schedule,
   `stop` deletes it (a missing one is fine), `restart` is stop then start,

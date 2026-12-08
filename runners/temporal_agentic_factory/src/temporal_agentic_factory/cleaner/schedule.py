@@ -49,9 +49,10 @@ async def cleaner_schedule_status(client: Client, schedule_id: str) -> ScheduleS
 
 
 def summary_line(summary: CleanSummary) -> str:
-    """One clean's counts in one line, one part per type."""
+    """One clean's counts in one line, one part per type; `left` only when some were."""
     return "; ".join(
         f"{cleaned.workflow_type}: completed {cleaned.completed}"
         f" failed {cleaned.failed} errors {cleaned.errors}"
+        + (f" left {cleaned.left}" if cleaned.left else "")
         for cleaned in summary.types
     )

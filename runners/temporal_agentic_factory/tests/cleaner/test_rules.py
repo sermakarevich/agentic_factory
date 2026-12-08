@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 from temporalio.client import WorkflowExecutionStatus
 
-from temporal_agentic_factory.cleaner.rules import runs_to_delete
+from temporal_agentic_factory.cleaner.rules import Selection, capped, runs_to_delete
 from temporal_agentic_factory.settings.model import CleanRule
 from tests.cleaner.listed import COMPLETED, FAILED, RUNNING, Listed, at
 
@@ -82,3 +82,16 @@ def test_a_run_without_close_time_sorts_by_its_start() -> None:
 def test_a_type_that_could_change_the_query_is_refused(name: str) -> None:
     with pytest.raises(ValidationError):
         CleanRule(workflow_type=name, keep_completed=1, keep_failed=1)
+
+
+def test_capped_keeps_the_oldest_of_either_kind_and_counts_the_rest() -> None:
+    completed = [Listed(f"c{m}", close_time=at(m)) for m in (4, 1, 3)]
+    failed = [Listed(f"f{m}", status=FAILED, close_time=at(m)) for m in (2, 5)]
+    kept, left = capped(Selection(completed=completed, failed=failed), 3)
+    assert (_ids(kept.completed), _ids(kept.failed), left) == (["c1", "c3"], ["f2"], 2)
+
+
+def test_capped_under_the_limit_keeps_everything() -> None:
+    completed = [Listed(f"c{m}", close_time=at(m)) for m in (1, 2)]
+    kept, left = capped(Selection(completed=completed, failed=[]), 10)
+    assert (_ids(kept.completed), kept.failed, left) == (["c1", "c2"], [], 0)

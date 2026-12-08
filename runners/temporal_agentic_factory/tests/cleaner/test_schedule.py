@@ -24,6 +24,7 @@ CONFIG = CleanConfig(
         CleanRule(workflow_type="beads_poll", keep_completed=1, keep_failed=3),
         CleanRule(workflow_type="cleaner", keep_completed=1, keep_failed=3),
     ],
+    max_deletes=100,
     timeout_sec=300,
 )
 
@@ -65,7 +66,7 @@ async def test_status_shows_what_the_last_clean_deleted() -> None:
     await _started(client)
     summary = CleanSummary(
         types=[
-            TypeCleaned(workflow_type="beads_poll", completed=2, failed=1),
+            TypeCleaned(workflow_type="beads_poll", completed=2, failed=1, left=7),
             TypeCleaned(workflow_type="cleaner", errors=1),
         ]
     )
@@ -75,5 +76,5 @@ async def test_status_shows_what_the_last_clean_deleted() -> None:
     assert (found.exists, found.interval_sec) == (True, 60)
     assert found.last_run is not None
     assert found.last_run.result == (
-        "beads_poll: completed 2 failed 1 errors 0; cleaner: completed 0 failed 0 errors 1"
+        "beads_poll: completed 2 failed 1 errors 0 left 7; cleaner: completed 0 failed 0 errors 1"
     )

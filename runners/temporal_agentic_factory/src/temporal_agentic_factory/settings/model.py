@@ -117,6 +117,7 @@ class CleanerSettings(Table):
     schedule_id: str
     interval_sec: int
     timeout_sec: int
+    max_deletes: int = Field(ge=1)
     rules: list[CleanRule]
 
 

@@ -1,7 +1,7 @@
 """The cleaner: one clean of every rule; the `cleaner` Schedule starts it.
 
 The clean's summary is the run's result, so the UI shows what was deleted.
-The rules and the timeout come in as the input, set by `af cleaner start`
+The rules, the delete cap and the timeout come in as the input, set by `af cleaner start`
 from `[cleaner]`, so a settings change takes `af cleaner restart`.
 """
 
@@ -18,9 +18,10 @@ with workflow.unsafe.imports_passed_through():
 
 
 class CleanConfig(BaseModel):
-    """One run's rules and timeout, from `[cleaner]` in the schedule's action."""
+    """One run's rules, delete cap and timeout, from `[cleaner]` in the schedule's action."""
 
     rules: list[CleanRule]
+    max_deletes: int
     timeout_sec: int
 
 
@@ -33,7 +34,7 @@ class CleanerWorkflow:
         """Every rule applied once; the activity is best effort, the next run catches up."""
         return await workflow.execute_activity(
             clean_history,
-            config.rules,
+            args=[config.rules, config.max_deletes],
             start_to_close_timeout=timedelta(seconds=config.timeout_sec),
             retry_policy=RetryPolicy(maximum_attempts=1),
             summary="clean history",
