@@ -9,7 +9,7 @@ pdf_copy_max_bytes = 2000000                          # a source PDF up to this 
 [fetch]
 work_root = "~/.local/share/agentic_factory/distill"  # each run keeps its source.md, chunks/ and downloads under <work_root>/<run id>
 http_timeout_sec = 60                # one GET (page, PDF, README, oEmbed) may take this long
-cli_timeout_sec = 180                # one call of yt, x, pdftotext or git clone may take this long
+cli_timeout_sec = 180                # one call of yt, x, pdfparse or git clone may take this long
 max_bytes = 50000000                 # longest body read from a GET or a local file
 user_agent = "Mozilla/5.0 (compatible; agentic-factory-distill/1.0)"
 http_retry_delays_sec = [3.0, 10.0]  # pauses before GET retries on 406, 429, 5xx or a cut-off body; arXiv answers a burst with a passing 406

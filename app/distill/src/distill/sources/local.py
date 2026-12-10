@@ -1,16 +1,14 @@
-import shutil
 from pathlib import Path
 
 from distill.contract import SourceKind
 from distill.settings.load import settings
-from distill.sources.cli import run
 from distill.sources.detect import detect, local_path
-from distill.sources.pdf import pdf_title
+from distill.sources.pdf import extract_pdf_text, pdf_title
 from distill.sources.source import Source, SourceError
 
 
 def fetch(url: str, work_dir: Path) -> Source:
-    """Read a local file off disk: PDFs through pdftotext, text as-is."""
+    """Read a local file off disk: PDFs through pdfparse, text as-is."""
     path = local_path(url)
     if path is None:
         raise SourceError(f"fetch {url}: not a local path")
@@ -24,11 +22,9 @@ def fetch(url: str, work_dir: Path) -> Source:
     if path.resolve() != staged.resolve():
         staged.write_bytes(path.read_bytes())
     if kind is SourceKind.pdf:
-        if shutil.which("pdftotext") is None:
-            raise SourceError("pdf: `pdftotext` (poppler) is not installed")
-        text = run(["pdftotext", "-layout", str(staged), "-"], what="pdf text")
+        text = extract_pdf_text(staged, work_dir)
         return Source(
-            url=url, kind=kind, title=pdf_title(staged, text), text=text, tool="pdftotext"
+            url=url, kind=kind, title=pdf_title(staged, text), text=text, tool="pdfparse"
         )
     text = staged.read_text(encoding="utf-8", errors="replace")
     if len(text.strip()) < settings.fetch.min_text_chars:

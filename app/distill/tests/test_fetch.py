@@ -8,6 +8,16 @@ import pytest
 from distill.contract import DistillRequest, EntryType
 from distill.fetch import fetch_source
 from distill.sources import SourceError
+from distill.sources.pdf import _portable_image_links
+
+
+def test_figure_links_rewrite_to_entry_relative_paths() -> None:
+    """Absolute extractor paths become ../images/ links portable to the entry."""
+    text = _portable_image_links(
+        "see ![](/w/run/images/source-p1-1.png) and ![](/w/run/images/a.png)",
+        Path("/w/run/images"),
+    )
+    assert text == "see ![](../images/source-p1-1.png) and ![](../images/a.png)"
 
 
 def _source_md(path: Path) -> Path:

@@ -28,9 +28,8 @@ with workflow.unsafe.imports_passed_through():
 RUN_DATE_FORMAT = "%Y-%m-%d"
 
 READER_STAGES = (
-    ("digest and summary", ("digest", "summary")),
-    ("reader's aids", ("explainer", "questions", "critical_thinking")),
-    ("x post", ("x_post",)),
+    ("summary", ("summary",)),
+    ("reader levels", ("beginner", "intermediate", "expert")),
 )
 
 
@@ -45,8 +44,8 @@ class DistilledEntry(BaseModel):
 @workflow.defn(name="distill")
 class DistillWorkflow:
     """Fetch one source, then jobs write its entry in the knowledge base:
-    wiki pages, digest and summary, the reader's aids (explainer, questions,
-    critical thinking), a draft post for X about the source, the index."""
+    wiki pages, the summary, and the reader levels (beginner, intermediate,
+    expert), then the index."""
 
     @workflow.run
     async def run(self, request: DistillRequest) -> DistilledEntry:

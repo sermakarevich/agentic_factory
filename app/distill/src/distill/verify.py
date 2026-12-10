@@ -7,11 +7,9 @@ from distill.settings.load import settings
 REQUIRED_FILES = (
     "index.md",
     "summary.md",
-    "digest.md",
-    "explainer.md",
-    "questions.md",
-    "critical_thinking.md",
-    "x_post.md",
+    "beginner.md",
+    "intermediate.md",
+    "expert.md",
 )
 
 BANNED_WIKI_SUBSTRINGS = (
@@ -34,8 +32,9 @@ def verify_research_dir(research_dir: Path) -> list[str]:
     checks = (
         _required_files,
         _source,
+        _chunks,
         _wiki,
-        _digest,
+        _figures,
         _index_links,
     )
     return [problem for check in checks for problem in check(research_dir)]
@@ -70,6 +69,20 @@ def _source(research_dir: Path) -> list[str]:
     return []
 
 
+def _chunks(research_dir: Path) -> list[str]:
+    """source/chunks/ holds the chunk bodies the wiki workers read."""
+    chunk_dir = research_dir / "source" / "chunks"
+    if not chunk_dir.is_dir():
+        return ["verify: missing source/chunks/"]
+    bodies = sorted(
+        (path for path in chunk_dir.glob("*.md") if path.is_file()),
+        key=lambda path: path.name,
+    )
+    if not bodies:
+        return ["verify: source/chunks/ holds no chunk bodies"]
+    return []
+
+
 def _wiki(research_dir: Path) -> list[str]:
     """At least one wiki page; none named after site chrome."""
     pages = _wiki_pages(research_dir)
@@ -85,20 +98,27 @@ def _wiki(research_dir: Path) -> list[str]:
     return failures
 
 
-def _digest(research_dir: Path) -> list[str]:
-    """digest.md mentions every wiki page name (rungs actually differ)."""
-    digest = research_dir / "digest.md"
-    if not digest.is_file():
-        return []
-    try:
-        text = digest.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    return [
-        f"verify: digest.md never mentions wiki page {path.name}"
-        for path in _wiki_pages(research_dir)
-        if path.stem not in text
-    ]
+def _figures(research_dir: Path) -> list[str]:
+    """Wiki figure embeds resolve: `images/<file>` lives under wiki/images/,
+    `../images/` links belong to chunk bodies, never to wiki pages."""
+    failures = []
+    for path in _wiki_pages(research_dir):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in MD_LINK_RE.finditer(text):
+            target = _clean_target(match.group(1))
+            if target.startswith("../images/"):
+                failures.append(
+                    f"verify: wiki page {path.name} links {target}, "
+                    "rewrite to images/<file> (wiki/images/)"
+                )
+            elif target.startswith("images/"):
+                candidate = research_dir / "wiki" / target
+                if not candidate.is_file():
+                    failures.append(f"verify: wiki page {path.name} links missing {target}")
+    return failures
 
 
 def _index_links(research_dir: Path) -> list[str]:

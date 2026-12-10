@@ -11,7 +11,7 @@ from distill.sources.source import Source, SourceError
 
 
 def fetch(url: str, work_dir: Path) -> Source:
-    """Web page stripped to text; PDFs served without .pdf go to pdftotext."""
+    """Web page stripped to text; PDFs served without .pdf are rejected."""
     body, content_type = get(url)
     if "application/pdf" in content_type.lower() or body[:5] == b"%PDF-":
         raise SourceError(

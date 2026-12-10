@@ -26,7 +26,7 @@ def plan_prompt(request: DistillRequest, fetched: FetchedSource, run_date: str) 
 
 
 def page_prompt(name: str, entry: Entry) -> str:
-    """One reader page: digest, summary, explainer, questions, critical_thinking, x_post, file."""
+    """One reader page: summary, beginner, intermediate, expert, file."""
     return _rendered(
         FOLDER,
         _template(name, entry.fetched.kind),
@@ -88,10 +88,7 @@ def _values(
         "root": request.root,
         "target_dir": request.target_dir,
         "pdf_mb": f"{settings.entry.pdf_copy_max_bytes / 1_000_000:g}",
-        "x_posts": str(vault.workdir() / settings.post.x_posts),
-        "post_max_chars": settings.post.max_chars,
         "min_bytes": settings.verify.min_bytes,
-        "closing": _closing(fetched.kind),
         "problems": "",
     }
     values["folder_section"] = _folder_section(request, values)
@@ -104,13 +101,6 @@ def _template(name: str, kind: str) -> str:
     if kind == "repo" and (FOLDER / f"{name}_repo.md").exists():
         return f"{name}_repo"
     return name
-
-
-def _closing(kind: str) -> str:
-    """Digest closing heading: the system for a clone, the argument otherwise."""
-    if kind == "repo":
-        return "The system in five moves"
-    return "The argument in five moves"
 
 
 def _folder_section(request: DistillRequest, values: dict[str, object]) -> str:

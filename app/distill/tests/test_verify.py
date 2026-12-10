@@ -19,17 +19,15 @@ def _write(path: Path, body: str, pad: bool = True) -> None:
 def _good_entry(root: Path) -> Path:
     """A complete entry that must pass verification."""
     entry = root / "research" / "SomePaper"
-    _write(entry / "index.md", "# Some Paper\n\n> [[summary|Summary]] | [[digest|Digest]]\n")
+    _write(entry / "index.md", "# Some Paper\n\n> [[summary|Summary]] | [[beginner|Beginner]]\n")
     (entry / "index.md").write_text(
         "# Some Paper\n\n"
         "Orientation sentences here.\n\n"
         "## Read This Folder\n"
         "- [[summary|Summary]]\n"
-        "- [[digest|Digest]]\n"
-        "- [[explainer|Explainer]]\n"
-        "- [[critical_thinking|Critical thinking]]\n"
-        "- [[questions|Questions]]\n"
-        "- [[x_post|X post]]\n\n"
+        "- [[beginner|Beginner]]\n"
+        "- [[intermediate|Intermediate]]\n"
+        "- [[expert|Expert]]\n\n"
         "## Wiki table\n"
         "- [[wiki/01-first-claim|First claim]]\n"
         "- [[wiki/02-second-claim|Second claim]]\n\n"
@@ -39,23 +37,21 @@ def _good_entry(root: Path) -> Path:
         encoding="utf-8",
     )
     _write(entry / "summary.md", "# Some Paper\n\n## Human Readable TL;DR\n\nPlain words.\n")
+    _write(entry / "beginner.md", "# Some Paper — Beginner\n\n## What is this about?\n")
     _write(
-        entry / "digest.md",
-        "# Some Paper — Digest\n\n"
-        "## 1. [[wiki/01-first-claim|First claim]]\n"
-        "**In one sentence:** The first claim holds.\n\n"
-        "## 2. [[wiki/02-second-claim|Second claim]]\n"
-        "**In one sentence:** The second claim follows.\n",
+        entry / "intermediate.md",
+        "# Some Paper — Intermediate\n\n## The problem\n\n## Main ideas\n",
     )
-    _write(entry / "explainer.md", "# Some Paper — In Plain Language\n\n## What is this?\n")
-    _write(entry / "questions.md", "# Retrieval Practice: Some Paper\n\n### Q1. What?\n")
-    _write(entry / "x_post.md", "# Some Paper — X post\n\n## Post\n\nThe first claim holds.\n")
     _write(
-        entry / "critical_thinking.md", "# Critical Analysis: Some Paper\n\n## Claims vs evidence\n"
+        entry / "expert.md", "# Expert Analysis: Some Paper\n\n## Claims vs. evidence\n"
     )
     _write(
         entry / "source" / "source.md",
         "# Some Paper\nSource: https://example.com/paper\nKind: article\n",
+    )
+    _write(
+        entry / "source" / "chunks" / "01-first-claim.md",
+        "# First claim\n\nThe first claim holds.\n",
     )
     _write(
         entry / "wiki" / "01-first-claim.md",
@@ -73,12 +69,52 @@ def test_complete_entry_passes(tmp_path: Path) -> None:
     assert verify_research_dir(_good_entry(tmp_path)) == []
 
 
-def test_missing_explainer_fails(tmp_path: Path) -> None:
-    """An entry without explainer.md fails the verify stage."""
+def test_missing_beginner_fails(tmp_path: Path) -> None:
+    """An entry without beginner.md fails the verify stage."""
     entry = _good_entry(tmp_path)
-    (entry / "explainer.md").unlink()
+    (entry / "beginner.md").unlink()
     failures = verify_research_dir(entry)
-    assert any("explainer.md" in failure for failure in failures)
+    assert any("beginner.md" in failure for failure in failures)
+
+
+def test_missing_chunks_fails(tmp_path: Path) -> None:
+    """An entry without source/chunks/ fails the verify stage."""
+    import shutil
+
+    entry = _good_entry(tmp_path)
+    shutil.rmtree(entry / "source" / "chunks")
+    failures = verify_research_dir(entry)
+    assert any("source/chunks/" in failure for failure in failures)
+
+
+def test_wiki_figure_embed_resolves(tmp_path: Path) -> None:
+    """A wiki page embedding a figure that exists under wiki/images passes."""
+    entry = _good_entry(tmp_path)
+    (entry / "wiki" / "images").mkdir(parents=True, exist_ok=True)
+    (entry / "wiki" / "images" / "fig.png").write_bytes(b"\x89PNG\r\n")
+    page = entry / "wiki" / "01-first-claim.md"
+    page.write_text(page.read_text(encoding="utf-8") + "\n![arch](images/fig.png)\n", encoding="utf-8")
+    assert verify_research_dir(entry) == []
+
+
+def test_wiki_figure_missing_file_fails(tmp_path: Path) -> None:
+    """A wiki page embedding a figure that was never copied fails."""
+    entry = _good_entry(tmp_path)
+    page = entry / "wiki" / "01-first-claim.md"
+    page.write_text(page.read_text(encoding="utf-8") + "\n![arch](images/ghost.png)\n", encoding="utf-8")
+    failures = verify_research_dir(entry)
+    assert any("ghost.png" in failure for failure in failures)
+
+
+def test_wiki_chunk_relative_figure_link_fails(tmp_path: Path) -> None:
+    """A ../images/ link copied verbatim into a wiki page fails: rewrite it."""
+    entry = _good_entry(tmp_path)
+    page = entry / "wiki" / "01-first-claim.md"
+    page.write_text(
+        page.read_text(encoding="utf-8") + "\n![arch](../images/fig.png)\n", encoding="utf-8"
+    )
+    failures = verify_research_dir(entry)
+    assert any("../images/" in failure for failure in failures)
 
 
 def test_chrome_only_wiki_page_fails(tmp_path: Path) -> None:
@@ -89,11 +125,6 @@ def test_chrome_only_wiki_page_fails(tmp_path: Path) -> None:
     _write(
         entry / "wiki" / "01-latest-commit.md",
         "# Latest commit\n**In one sentence:** Nav chrome.\n",
-    )
-    (entry / "digest.md").write_text(
-        "# Some Paper — Digest\n\n## 1. [[wiki/01-latest-commit|Latest commit]]\n"
-        "**In one sentence:** Nav chrome.\n" + _PAD + "\n",
-        encoding="utf-8",
     )
     failures = verify_research_dir(entry)
     assert any("01-latest-commit.md" in failure for failure in failures)
@@ -148,18 +179,6 @@ def test_empty_wiki_fails(tmp_path: Path) -> None:
     assert any("wiki/" in failure for failure in verify_research_dir(entry))
 
 
-def test_digest_missing_wiki_page_fails(tmp_path: Path) -> None:
-    """A digest that drops a rung fails: rungs must actually differ."""
-    entry = _good_entry(tmp_path)
-    (entry / "digest.md").write_text(
-        "# Some Paper — Digest\n\n## 1. [[wiki/01-first-claim|First claim]]\n"
-        "**In one sentence:** The first claim holds.\n" + _PAD + "\n",
-        encoding="utf-8",
-    )
-    failures = verify_research_dir(entry)
-    assert any("02-second-claim.md" in failure for failure in failures)
-
-
 def test_index_broken_link_fails(tmp_path: Path) -> None:
     """index.md links must resolve to files that exist."""
     entry = _good_entry(tmp_path)
@@ -178,10 +197,9 @@ def test_missing_every_derived_file_reports_each(tmp_path: Path) -> None:
     for name in (
         "index.md",
         "summary.md",
-        "digest.md",
-        "explainer.md",
-        "questions.md",
-        "x_post.md",
+        "beginner.md",
+        "intermediate.md",
+        "expert.md",
     ):
         assert any(name in failure for failure in failures), failures
 

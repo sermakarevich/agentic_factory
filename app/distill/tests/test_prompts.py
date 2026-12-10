@@ -1,11 +1,9 @@
 from pathlib import Path
 
 import pytest
-from factory_settings import vault
 
 from distill.contract import DistillRequest, EntryPlan, EntryType, FetchedChunk, FetchedSource
 from distill.prompts import Entry, index_prompt, page_prompt, plan_prompt, wiki_prompt
-from distill.settings.load import settings
 
 REQUEST = DistillRequest(url="https://example.com/paper", root="/kb/research_topics/agents")
 SHELVED = DistillRequest(url="https://example.com/paper")
@@ -58,6 +56,19 @@ def test_plan_adds_the_codebase_track_for_a_clone() -> None:
     assert "Codebase track" in plan_prompt(REQUEST, _fetched("repo"), "2026-09-30")
 
 
+def test_plan_copies_chunks_into_the_entry() -> None:
+    text = plan_prompt(SHELVED, _fetched("pdf"), "2026-09-30")
+    assert "<research_dir>/source/chunks/" in text
+    assert "/w/chunks/*.md" in text
+
+
+def test_plan_copies_extracted_figures_into_the_entry() -> None:
+    text = plan_prompt(SHELVED, _fetched("pdf"), "2026-09-30")
+    assert "<research_dir>/source/images/" in text
+    assert "<research_dir>/wiki/images/" in text
+    assert "/w/images" in text
+
+
 @pytest.mark.parametrize(("kind", "phrase"), [("pdf", "chunk 1/2"), ("repo", "macro component")])
 def test_wiki_names_the_chunk_and_the_plan(kind: str, phrase: str) -> None:
     text = wiki_prompt(_entry(kind), CHUNK)
@@ -66,13 +77,37 @@ def test_wiki_names_the_chunk_and_the_plan(kind: str, phrase: str) -> None:
     assert "Do not run git." in text
 
 
+def test_wiki_embeds_figures_selectively() -> None:
+    text = wiki_prompt(_entry("pdf"), CHUNK)
+    assert "images/<file>" in text and "wiki/images/" in text
+    assert "Never invent a filename" in text
+
+
 @pytest.mark.parametrize(
-    ("kind", "closing"),
-    [("pdf", "The argument in five moves"), ("repo", "The system in five moves")],
+    ("name", "path"),
+    [
+        ("beginner", "/kb/research/Paper/beginner.md"),
+        ("intermediate", "/kb/research/Paper/intermediate.md"),
+        ("expert", "/kb/research/Paper/expert.md"),
+    ],
 )
-def test_digest_closes_by_kind(kind: str, closing: str) -> None:
-    text = page_prompt("digest", _entry(kind))
-    assert closing in text and "/kb/research/Paper/digest.md" in text
+def test_levels_read_summary_and_wiki_and_write_their_file(name: str, path: str) -> None:
+    text = page_prompt(name, _entry("pdf"))
+    assert "/kb/research/Paper/summary.md" in text and path in text
+    assert "never the source" in text
+
+
+def test_beginner_is_plain_language() -> None:
+    text = page_prompt("beginner", _entry("pdf"))
+    assert "— Beginner" in text and "Jargon decoder" in text
+    assert "no analogies" in text
+
+
+def test_expert_ends_in_an_adopt_trial_watch_skip_verdict() -> None:
+    text = page_prompt("expert", _entry("pdf"))
+    assert "# Expert Analysis: Paper" in text
+    assert "**adopt** / **trial** / **watch** / **skip**" in text
+    assert "Relevance to my work" in text
 
 
 def test_summary_is_the_technical_analysis_for_a_clone() -> None:
@@ -86,41 +121,11 @@ def test_summary_is_the_paper_layout_for_a_text() -> None:
     assert "## Human Readable TL;DR" in text and "type Paper" in text
 
 
-@pytest.mark.parametrize(
-    ("name", "path"),
-    [
-        ("explainer", "/kb/research/Paper/explainer.md"),
-        ("questions", "/kb/research/Paper/questions.md"),
-        ("critical_thinking", "/kb/research/Paper/critical_thinking.md"),
-        ("x_post", "/kb/research/Paper/x_post.md"),
-    ],
-)
-def test_later_jobs_read_the_digest_and_write_their_file(name: str, path: str) -> None:
-    text = page_prompt(name, _entry("pdf"))
-    assert "/kb/research/Paper/digest.md" in text and path in text
-
-
-def test_the_x_post_matches_the_authors_voice_within_the_limit() -> None:
-    text = page_prompt("x_post", _entry("pdf"))
-
-    assert str(vault.workdir() / settings.post.x_posts) in text
-    assert "at most 280 characters" in text
-    assert f"at most {settings.post.max_chars}" in text
-    assert "ends with the source link" in text and "23 characters" in text
-    assert "x_audience_growth" in text
-    assert "critical_thinking.md" in text and "not one war story" in text
-    assert "outside the field" in text
-    assert "no analogies" in text and 'never sharpen "not only X"' in text
-    assert "Interesting read on <subject> from <who" in text
-    assert "the explanation, 1 to 3 lines" in text
-    assert "story from the source (what went wrong for the authors)" in text
-
-
 def test_index_lists_the_verifier_problems_only_when_there_are_some() -> None:
     clean = index_prompt(_entry("pdf"), [])
     assert "Verifier problems" not in clean and "{id: original" in clean
-    fixing = index_prompt(_entry("pdf"), ["verify: missing digest.md"])
-    assert "## Verifier problems" in fixing and "- verify: missing digest.md" in fixing
+    fixing = index_prompt(_entry("pdf"), ["verify: missing beginner.md"])
+    assert "## Verifier problems" in fixing and "- verify: missing beginner.md" in fixing
 
 
 def test_file_lists_the_entry_in_the_topic_page_under_the_root_asked_for(tmp_path: Path) -> None:
@@ -137,5 +142,5 @@ def test_file_lists_without_asking_and_states_the_entry_folder() -> None:
 
 
 def test_repo_variant_falls_back_to_the_base_template() -> None:
-    assert "macro component" not in page_prompt("digest", _entry("repo"))
+    assert "macro component" not in page_prompt("beginner", _entry("repo"))
     assert "## Verifier problems" in index_prompt(_entry("repo"), ["verify: x"])

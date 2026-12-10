@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: factory
       POSTGRES_DB: factory
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"  # 5432 is taken by the ai-services postgres on this machine; AF_STORE__URL in .env points here
     volumes:
       - factory_postgres:/var/lib/postgresql/data
     healthcheck:

@@ -1,7 +1,5 @@
 import html
 import re
-import shutil
-import subprocess
 import urllib.parse
 from pathlib import Path
 
@@ -14,35 +12,33 @@ from distill.sources.source import Source, SourceError
 
 
 def fetch(url: str, work_dir: Path) -> Source:
-    """Download the PDF into `work_dir` and extract its text with pdftotext."""
-    if shutil.which("pdftotext") is None:
-        raise SourceError("pdf: `pdftotext` (poppler) is not installed")
+    """Download the PDF into `work_dir` and extract markdown with pdfparse."""
     body, _ = get(_pdf_url(url))
     work_dir.mkdir(parents=True, exist_ok=True)
     path = work_dir / "source.pdf"
     path.write_bytes(body)
-    text = run(["pdftotext", "-layout", str(path), "-"], what="pdf text")
+    text = extract_pdf_text(path, work_dir)
     title = _arxiv_title(url) or pdf_title(path, text)
-    return Source(url=url, kind=SourceKind.pdf, title=title, text=text, tool="pdftotext")
+    return Source(url=url, kind=SourceKind.pdf, title=title, text=text, tool="pdfparse")
+
+
+def extract_pdf_text(staged: Path, work_dir: Path) -> str:
+    """pdfparse markdown for one staged PDF; figures land under work_dir/images
+    with portable `../images/` links (valid from source/chunks/ in the entry)."""
+    images = work_dir / "images"
+    text = run(["pdfparse", "parse", str(staged), "--images", str(images)], what="pdf text")
+    return _portable_image_links(text, images)
+
+
+def _portable_image_links(text: str, images: Path) -> str:
+    """Absolute figure paths become `../images/` links portable to the entry."""
+    return text.replace(str(images), "../images")
 
 
 def pdf_title(path: Path, text: str) -> str:
-    """PDF metadata title when present, else the first non-empty text line."""
-    if shutil.which("pdfinfo") is not None:
-        try:
-            info = subprocess.run(
-                ["pdfinfo", str(path)],
-                capture_output=True,
-                text=True,
-                timeout=settings.fetch.http_timeout_sec,
-                check=False,
-            ).stdout
-        except subprocess.TimeoutExpired:
-            info = ""
-        for line in info.splitlines():
-            if line.startswith("Title:") and line[6:].strip():
-                return line[6:].strip()[: settings.fetch.title_chars]
+    """First non-empty markdown line (heading marks stripped), else the file name."""
     first = next((line.strip() for line in text.splitlines() if line.strip()), path.name)
+    first = first.lstrip("# ").strip() or path.name
     return first[: settings.fetch.title_chars]
 
 

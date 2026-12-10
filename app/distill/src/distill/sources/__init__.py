@@ -23,7 +23,7 @@ def fetch(url: str, work_dir: Path) -> Source:
 
 
 def _sanitized(source: Source) -> Source:
-    """Drop NUL bytes, which `pdftotext` interleaves and prompts refuse."""
+    """Drop NUL bytes, which prompts refuse."""
     if "\x00" not in source.title and "\x00" not in source.text:
         return source
     return replace(
