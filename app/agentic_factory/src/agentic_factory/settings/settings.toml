@@ -16,7 +16,7 @@ failure_tail_chars = 4000      # tail of the coder's output kept in a crash mess
 error_clip_chars = 500         # longest provider error text kept in a failure
 
 [harness.opencode]
-default_model = "opencode-go/muse-spark-1.3-contributor"
+default_model = "opencode-go/muse-ember-1.1"
 
 [harness.claude]
 default_model = "sonnet"
@@ -45,7 +45,7 @@ default_model = "sonnet"
 schema_turns = 2              # a call with --json-schema needs a second turn to emit the object; a plain call gets one
 
 [step.llm.opencode]
-default_model = "opencode-go/muse-spark-1.3-contributor"
+default_model = "opencode-go/muse-ember-1.1"
 agent = "af-llm"              # the agent defined for the call: no tools, the call's system prompt
 
 [log]

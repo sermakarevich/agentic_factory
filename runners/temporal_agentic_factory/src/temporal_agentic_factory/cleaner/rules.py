@@ -4,14 +4,17 @@ Pure: no Temporal call. A run of another type, or one still running, is never
 selected, whatever the list holds. Completed and continued-as-new runs count
 as completed; every other closed status (failed, timed out, terminated,
 canceled) as failed. Each kind keeps its newest runs, by close time (start
-time when a run has none). One clean asks for at most `max_deletes` deletes per
-rule, oldest first: a delete only queues a task on the server, so a run stays
-listed until that task is done, and asking again for every listed run each
-clean floods the queue faster than it drains.
+time when a run has none). A run older than `delete_older_than_days` is
+selected whatever its keep counts: the age bound unions with the keep counts,
+so everything older than three days goes even when it is among the newest.
+One clean asks for at most `max_deletes` deletes per rule, oldest first:
+a delete only queues a task on the server, so a run stays listed until that
+task is done, and asking again for every listed run each clean floods the
+queue faster than it drains.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -65,13 +68,19 @@ class CleanSummary(BaseModel):
 
 
 def runs_to_delete[R: ListedRun](runs: list[R], rule: CleanRule) -> Selection[R]:
-    """The closed runs of the rule's type beyond its newest `keep_completed` and `keep_failed`."""
+    """The closed runs of the rule's type beyond its newest `keep_completed`
+    and `keep_failed`, plus every closed run older than `delete_older_than_days`."""
     closed = [run for run in runs if _closed_of_type(run, rule.workflow_type)]
     completed = [run for run in closed if run.status in COMPLETED_STATUSES]
     failed = [run for run in closed if run.status not in COMPLETED_STATUSES]
+    keep_completed = {id(run) for run in _newest_first(completed)[: rule.keep_completed]}
+    keep_failed = {id(run) for run in _newest_first(failed)[: rule.keep_failed]}
+    cutoff = _cutoff(rule)
     return Selection(
-        completed=_newest_first(completed)[rule.keep_completed :],
-        failed=_newest_first(failed)[rule.keep_failed :],
+        completed=[
+            run for run in completed if id(run) not in keep_completed or _older_than(run, cutoff)
+        ],
+        failed=[run for run in failed if id(run) not in keep_failed or _older_than(run, cutoff)],
     )
 
 
@@ -94,6 +103,20 @@ def _closed_of_type(run: ListedRun, workflow_type: str) -> bool:
         and status is not None
         and status != WorkflowExecutionStatus.RUNNING
     )
+
+
+def _cutoff(rule: CleanRule) -> datetime | None:
+    """Older than this counts as too old; None when the rule has no age bound."""
+    if rule.delete_older_than_days is None:
+        return None
+    return datetime.now(UTC) - timedelta(days=rule.delete_older_than_days)
+
+
+def _older_than(run: ListedRun, cutoff: datetime | None) -> bool:
+    """True when the rule has an age bound and the run closed before it."""
+    if cutoff is None:
+        return False
+    return (run.close_time or run.start_time or OLDEST) < cutoff
 
 
 def _newest_first[R: ListedRun](runs: list[R]) -> list[R]:

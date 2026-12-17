@@ -54,14 +54,14 @@ max_attempts = 3        # tries of the llm step before the workflow gives it up
 
 [distill_workflow]
 provider = "opencode"                              # the coder every distill job runs on
-model = "opencode-go/muse-spark-1.3-contributor"   # its model; "" would mean the harness default
+model = "opencode-go/muse-ember-1.1"   # its model; "" would mean the harness default
 job_timeout_sec = 3600   # one distill job's own limit; the biggest wiki chunk takes minutes, not an hour
 job_stall_sec = 600      # a job with no event for this long is killed
 index_attempts = 3       # index job runs (the first, then one per failed verification) before the workflow fails
 
 [research_workflow]
 provider = "opencode"                              # the coder every research writing job runs on
-model = "opencode-go/muse-spark-1.3-contributor"   # its model; "" would mean the harness default
+model = "opencode-go/muse-ember-1.1"   # its model; "" would mean the harness default
 planning_provider = "claude"   # the coder the discover and assign jobs run on
 planning_model = "opus"        # their model: planning needs the stronger searching model
 job_timeout_sec = 3600         # one writing job's own limit
@@ -91,7 +91,7 @@ orphan_timeout_sec = 600  # an in_progress bead with no af marker and no workflo
 
 [cleaner]
 schedule_id = "cleaner"  # the Temporal Schedule `af cleaner start` owns; its runs are `cleaner-<time>`
-interval_sec = 60        # the schedule fires one clean this often; a clean still running skips the next
+interval_sec = 43200     # twice a day (every 12 hours); a clean still running skips the next
 timeout_sec = 300        # start-to-close of the clean activity: one listing per rule, then one delete per old run
 max_deletes = 100        # deletes one clean asks for per rule, oldest first; a delete only queues a server task and the run stays listed until it is done, so asking for every old run each clean floods the queue
 
@@ -99,11 +99,49 @@ max_deletes = 100        # deletes one clean asks for per rule, oldest first; a 
 workflow_type = "beads_poll"  # the only workflow type this rule touches
 keep_completed = 1            # newest completed (or continued-as-new) runs kept; older ones are deleted
 keep_failed = 3               # newest failed, timed-out, terminated or canceled runs kept
+delete_older_than_days = 3    # closed runs older than this go whatever the keep counts
 
 [[cleaner.rules]]
 workflow_type = "cleaner"     # it cleans itself; the running clean is never touched
 keep_completed = 1            # newest completed runs kept
 keep_failed = 3               # newest failed runs kept
+delete_older_than_days = 3    # closed runs older than this go whatever the keep counts
+
+[[cleaner.rules]]
+workflow_type = "job"         # user jobs; results live in Postgres, so Temporal runs are safe to trim
+keep_completed = 10           # newest completed runs kept for inspection
+keep_failed = 10              # newest failed runs kept for inspection
+delete_older_than_days = 3    # closed runs older than this go whatever the keep counts
+
+[[cleaner.rules]]
+workflow_type = "distill"
+keep_completed = 10
+keep_failed = 10
+delete_older_than_days = 3
+
+[[cleaner.rules]]
+workflow_type = "research"
+keep_completed = 10
+keep_failed = 10
+delete_older_than_days = 3
+
+[[cleaner.rules]]
+workflow_type = "tutorial"
+keep_completed = 10
+keep_failed = 10
+delete_older_than_days = 3
+
+[[cleaner.rules]]
+workflow_type = "write_article"
+keep_completed = 10
+keep_failed = 10
+delete_older_than_days = 3
+
+[[cleaner.rules]]
+workflow_type = "autocode"
+keep_completed = 10
+keep_failed = 10
+delete_older_than_days = 3
 
 [locate_activity]
 timeout_sec = 30    # validating the topic and making the target folder

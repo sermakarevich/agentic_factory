@@ -105,12 +105,14 @@ class BeadsPollerSettings(Table):
 
 
 class CleanRule(Table):
-    """How many closed runs of one workflow type the cleaner keeps; the
-    type's name is plain, so it can go into a visibility query as it is."""
+    """How many closed runs of one workflow type the cleaner keeps, and how
+    old a closed run may be; the type's name is plain, so it can go into
+    a visibility query as it is."""
 
     workflow_type: str = Field(pattern=WORKFLOW_TYPE_NAME)
     keep_completed: int = Field(ge=0)
     keep_failed: int = Field(ge=0)
+    delete_older_than_days: float | None = Field(default=None, ge=0)
 
 
 class CleanerSettings(Table):

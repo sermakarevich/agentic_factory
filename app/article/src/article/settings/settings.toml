@@ -29,7 +29,7 @@ stall_sec = 600         # killed after this long with no event
 
 [linker]
 provider = "opencode"                              # the coder that writes index.md with the links per section
-model = "opencode-go/muse-spark-1.3-contributor"   # its model; "" would mean the harness default
+model = "opencode-go/muse-ember-1.1"   # its model; "" would mean the harness default
 timeout_sec = 1800                                 # the links job's own limit
 stall_sec = 600                                    # killed after this long with no event
 

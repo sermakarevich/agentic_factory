@@ -51,11 +51,11 @@ temporal-tailscale:
 temporal-health:
     just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory temporal-health
 
-# start the Temporal runner (polls task queues), after (re)creating the beads poll and cleaner schedules
+# start the Temporal runner (polls task queues), after (re)creating the cleaner schedule (beads poll disabled)
 runner *ARGS:
     just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory runner "$@"
 
-# start N runner processes in the background on this machine (default 2), logs under ~/.local/share/agentic_factory/runner-logs; then the beads poll and cleaner schedules
+# start N runner processes in the background on this machine (default 2), logs under ~/.local/share/agentic_factory/runner-logs; then the cleaner schedule (beads poll disabled)
 runners N="2":
     just --justfile runners/temporal_agentic_factory/justfile --working-directory runners/temporal_agentic_factory runners {{N}}
 

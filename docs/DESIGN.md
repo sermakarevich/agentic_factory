@@ -1143,9 +1143,9 @@ flooding the UI with 8,600 runs a day, which the cleaner now prevents.
   paused, its interval, its next run time and its last run's id, status and
   one-line result (`spawned 1 closed 0 blocked 0 released 0 skipped 0 errors 0`,
   or `tick failed: ...`). `af health` has a `beads_schedule` field, with a
-  warning when the schedule is missing or paused. `just runner` and
-  `just runners` run `af beads start` with the runners, a warning if it
-  fails.
+  warning when the schedule is missing or paused. The beads poll is
+  disabled: `just runner` and `just runners` do not start it any more;
+  run `af beads start` by hand to re-enable it.
 - **Deploying it.** After the upgrade from the long-running watcher, run
   `af beads restart` (or `af beads start`) once: it replaces the old watcher
   with the schedule. Until then the old watcher is stuck and pulls nothing,
@@ -1159,7 +1159,7 @@ flooding the UI with 8,600 runs a day, which the cleaner now prevents.
 ## Cleaner
 
 A second Temporal Schedule, `[cleaner] schedule_id` (`cleaner`), keeps the
-Workflows list short: every `interval_sec` (60 s) it starts one `cleaner` run,
+Workflows list short: every `interval_sec` (43,200 s, twice a day) it starts one `cleaner` run,
 `cleaner-<time>`, overlap SKIP. The run is one activity (`clean_history`)
 that applies every rule and returns a `CleanSummary` as the run's result: per
 workflow type, how many completed and failed runs it deleted and how many
@@ -1167,23 +1167,26 @@ calls failed. `af cleaner status` shows it in one line
 (`beads_poll: completed 1 failed 0 errors 0; cleaner: ...`).
 
 - **Rules, one per workflow type**, in `[[cleaner.rules]]`
-  (`workflow_type`, `keep_completed`, `keep_failed`). Today: `beads_poll`
-  keeps its newest 1 completed and 3 failed runs, and `cleaner` the same for
-  itself, so it cleans its own runs too. Completed means status Completed or
+  (`workflow_type`, `keep_completed`, `keep_failed`, `delete_older_than_days`).
+  `beads_poll` keeps its newest 1 completed and 3 failed runs, and `cleaner`
+  the same for itself, so it cleans its own runs too; `job`, `distill`,
+  `research`, `tutorial`, `write_article` and `autocode` keep their newest 10
+  completed and 10 failed runs. Completed means status Completed or
   ContinuedAsNew; failed is any other closed status (Failed, TimedOut,
   Terminated, Canceled), so a broken tick stays visible for a while. Newest
-  is by close time (start time when a run has none). A running run is never
-  touched, so the clean that is running never deletes itself.
+  is by close time (start time when a run has none). A run older than
+  `delete_older_than_days` (3 days for every rule) goes whatever the keep
+  counts. A running run is never touched, so the clean that is running never
+  deletes itself.
 - **What it deletes.** For each rule it lists the closed runs of that type
   (`WorkflowType = '<type>' AND ExecutionStatus != 'Running'`), picks the
-  ones beyond the keep counts with a pure function (`cleaner/rules.py`,
-  tested without Temporal) that drops any row of another type or still
-  running, and deletes each by its run id. A typo in a rule can never delete
-  jobs: the type name must be plain (letters, digits, `_.-`) so it cannot
-  change the query, and every row's type is checked again. Workflow types
-  with no rule (`job`, `distill`, `research`, ...) are left to Temporal's
-  namespace retention (24 h on the dev server), which still removes
-  everything else.
+  ones beyond the keep counts plus every run older than `delete_older_than_days`
+  with a pure function (`cleaner/rules.py`, tested without Temporal) that drops
+  any row of another type or still running, and deletes each by its run id.
+  A typo in a rule can never delete jobs: the type name must be plain (letters,
+  digits, `_.-`) so it cannot change the query, and every row's type is checked
+  again. Temporal's namespace retention (24 h on the dev server) still removes
+  anything the cleaner did not, e.g. a type with no rule.
 - **At most `max_deletes` per rule per clean** (100), oldest first; the rest
   are counted as `left` in the summary (`... errors 0 left 1200`) and go in
   later cleans. A delete only queues a task on the server: the run stays
@@ -1192,7 +1195,7 @@ calls failed. `af cleaner status` shows it in one line
   server's task queue grew faster than it drained (1.5 M tasks, ~2,500 added
   a minute against a few hundred done) and no run ever went away.
 - **Best effort.** A failed listing or delete is logged and counted in the
-  summary's `errors`, never raised; the next run a minute later catches up.
+  summary's `errors`, never raised; the next run catches up.
 - **Rules travel in the input.** The schedule's action carries the rules and
   the delete cap and the activity timeout (`CleanConfig`), so a run's behaviour is fixed when it
   starts and a settings change takes `af cleaner restart`.

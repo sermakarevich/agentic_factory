@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from pydantic import ValidationError
 from temporalio.client import WorkflowExecutionStatus
@@ -76,6 +78,43 @@ def test_a_run_without_close_time_sorts_by_its_start() -> None:
         Listed("unclosed", close_time=None, start_time=at(10)),
     ]
     assert _ids(runs_to_delete(runs, RULE).completed) == ["closed"]
+
+
+def test_older_than_days_deletes_everything_old_whatever_the_keep_counts() -> None:
+    now = datetime.now(UTC)
+    old = now - timedelta(days=4)
+    recent = now - timedelta(hours=1)
+    runs = [
+        Listed("old-kept", close_time=old),
+        Listed("recent-kept", close_time=recent),
+        Listed("old-failed", status=FAILED, close_time=old),
+        Listed("recent-failed", status=FAILED, close_time=recent),
+    ]
+    rule = CleanRule(
+        workflow_type="beads_poll",
+        keep_completed=10,
+        keep_failed=10,
+        delete_older_than_days=3,
+    )
+    selected = runs_to_delete(runs, rule)
+    assert _ids(selected.completed) == ["old-kept"]
+    assert _ids(selected.failed) == ["old-failed"]
+
+
+def test_without_age_bound_recent_runs_within_keep_are_kept() -> None:
+    now = datetime.now(UTC)
+    runs = [
+        Listed("c1", close_time=now - timedelta(hours=1)),
+        Listed("c2", close_time=now - timedelta(hours=2)),
+    ]
+    rule = CleanRule(
+        workflow_type="beads_poll",
+        keep_completed=10,
+        keep_failed=10,
+        delete_older_than_days=3,
+    )
+    selected = runs_to_delete(runs, rule)
+    assert (selected.completed, selected.failed) == ([], [])
 
 
 @pytest.mark.parametrize("name", ["beads_poll' OR 'x' = 'x", "two words", ""])

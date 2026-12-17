@@ -85,7 +85,16 @@ def test_start_creates_the_schedule_with_the_configured_rules(server: FakeServer
     assert config == CleanConfig(
         rules=cfg.rules, max_deletes=cfg.max_deletes, timeout_sec=cfg.timeout_sec
     )
-    assert {rule.workflow_type for rule in config.rules} == {"beads_poll", "cleaner"}
+    assert {rule.workflow_type for rule in config.rules} == {
+        "beads_poll",
+        "cleaner",
+        "job",
+        "distill",
+        "research",
+        "tutorial",
+        "write_article",
+        "autocode",
+    }
 
 
 def test_restart_deletes_then_creates(server: FakeServer) -> None:
