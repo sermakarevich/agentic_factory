@@ -969,3 +969,46 @@ sources one module per kind** (Oct 1).
   the allowed ones", which is what invited the notebook in the first place —
   and what left the specs and the `project/` scaffold (jupyter in the
   `pyproject.toml`) describing a notebook for chapters that are markdown.
+- **The decision_tree merger only groups; code counts** (2026-12-22).
+  The merge llm step only groups finding ids into merged items. Code checks
+  that every id is in exactly one group, asks the merger again with the
+  problems, and after the last attempt repairs the grouping itself and
+  records the repair in the result; code counts distinct trees per item,
+  per model and per wording. Why: a count is what the report rests on, and
+  a model writing counts can drop or mis-add an id. Measured on 2026-12-22,
+  12 trees over a file with 9 planted bugs: both models grouped 123
+  findings identically. Rejected: letting the merger count (arithmetic in
+  the model's answer), and repairing silently (the report says when code
+  repaired a grouping).
+- **Counts are kept per model** (2026-12-22). An item at "6 of 12" in the
+  measured run was 6 of 6 for one model and 0 of 6 for the other; one total
+  would have shown half the trees and hidden that only one model found it.
+  Counts stay per model and per wording. Rejected: one total across models
+  and wordings.
+- **Rare items are checked, never dropped by count** (2026-12-22). An item
+  is rare when at most `rare_share` (0.34) of the answered trees returned
+  it, or when only one model did while two or more models answered. One
+  coder job per model checks all rare items in workdir, says why each was
+  rare and votes keep or drop; more keeps is `kept`, more drops `dropped`,
+  equal or no votes `disputed` for the human; non-rare items are `common`.
+  Nothing is deleted: dropped items stay in the report with the reasons.
+  Why: the rare items in the measured run were reasonable points, so a low
+  count is not a wrong answer. Rejected: dropping rare items by count, and
+  deciding keep or drop in code.
+- **Wording 1 is the author's own text** (2026-12-22). The rephrase llm
+  step rewrites the task into other wordings; wording 1 is always the
+  author's exact text, so `variations = 3` asks for 2 rewrites and
+  `variations = 1` makes no call. Trees never see each other's answers:
+  independent answers and different models keep the diversity that talking
+  agents lose (the KB's DiversityCollapseMultiAgentLLM paper says the same
+  from the other side). Rejected: rephrasing every wording including the
+  first (the author's own task would never be asked), and sharing answers
+  between trees.
+- **The decision_tree output folder is never inside the workdir**
+  (2026-12-22). Answers, result and report land outside workdir, by default
+  in `~/.agentic_factory/decision_tree/<workflow id>`; a folder inside
+  workdir is refused. Why: trees run in workdir and must not see each
+  other's answers, and writing there would dirty the user's repo and could
+  leak one tree's output to another. Read-only is asked for, not enforced:
+  opencode has no tool allow-list. Rejected: defaulting outputs beside the
+  task in workdir.

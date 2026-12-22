@@ -333,10 +333,10 @@ roles share (`runner.py`, `coders.py`, `other_coders.py`, `client.py`, `identity
   override, then app settings.
 - `af run <workflow> ...` is the one verb that starts a workflow
   (`cli/run.py`, the only place the workflows are listed): `job`, `research`,
-  `distill`, `tutorial`, `write_article`, `autocode`. `af run` and `af run --help` list them
+  `distill`, `tutorial`, `write_article`, `autocode`, `decision_tree`. `af run` and `af run --help` list them
   with one line each, the shell completes their names, and a name it does
   not know fails with
-  `unknown workflow 'x'; choose from: job, research, distill, tutorial, write_article, autocode`
+  `unknown workflow 'x'; choose from: job, research, distill, tutorial, write_article, autocode, decision_tree`
   (plus `to run a job: af run job "<prompt>"` when it looks like a prompt).
 - `factory run job PROMPT [--workdir] [--provider] [--model] [--timeout-sec]
   [--stall-sec] [--context-limit-tokens] [--tools]` starts one job and
@@ -943,6 +943,98 @@ workflow id. `--name`, `--topic`, `--date`, `--media`, `--root`,
 `--materials-per-section` and `--<role>-provider`/`--<role>-model` override
 the settings.
 
+## Decision tree
+
+A list-type task (bugs, risks, ideas, facts) is asked many times under small
+variations, and the answers are merged: each item is counted, how many
+distinct trees returned it, per model and per wording. As a random forest
+does in ML, many varied answers and a count say more than one. It does not
+change files, and it is not for an essay. A **tree** is one model answering
+one wording of the task once (`models x wordings x executions` trees). An
+**item** is one thing a tree returned. A **finding** is an item with an id
+(`f1`, `f2`, ...). A **merged item** is a group of findings that mean the
+same thing. A tree is never called a run: in this repo a run is one
+execution of a workflow.
+
+The application half lives in `app/decision_tree`, plain Python with no
+Temporal: `contract.py` (the request, wording, tree, finding, merged item,
+votes and outcome), `forest.py` (the trees and the state the workflow
+grows), `merge.py` (check and repair the grouping), `count.py` (counts per
+item, model and wording, and the rare rule), `decide.py` (the votes),
+`report.py` (`result.json` and `report.md`), `worker.py` (each worker's
+record as files under `workers/`), `prompts/` and `settings/`
+(`[decision_tree]`, `[rephraser]`, `[merger]`, `[tree]`, `[checker]`).
+
+The runner half lives in `runners/temporal_agentic_factory/workflows/decision_tree/`:
+`activities.py` (`save_worker`, `save_answers`, `save_report`) and `workflow.py`
+(`DecisionTreeWorkflow`, type name `decision_tree`); the command is
+`cli/decision_tree.py`. Child jobs are named `tree/<model>/w1/e1` and
+`check/<model>`.
+
+```
+rephrase (llm step: wordings 2..N; wording 1 is always the author's own
+    text, so variations = 3 asks for 2 rewrites and variations = 1 makes
+    no call)
+trees (one coder job per tree, model x wording x execution, all submitted
+    at once and limited by the provider's coder queue; each runs in workdir,
+    read-only by instruction, and states its items as structured output; a
+    failed tree is recorded, not fatal, and no answers at all is NoAnswers;
+    the answers are saved to answers.json before anything else)
+merge and count (llm step groups finding ids only; code checks that every
+    id is in exactly one group, asks again with the problems, and after the
+    last attempt repairs the grouping itself and records it; code counts
+    distinct trees per item, per model and per wording)
+check (one coder job per model checks ALL rare items in workdir, says why
+    each was rare and votes keep or drop; more keeps: kept, more drops:
+    dropped, equal or no votes: disputed, for the human; other items are
+    common)
+report (result.json with everything, and report.md for a human)
+```
+
+Rules:
+- Trees never see each other's answers; independent answers and different
+  models keep diversity that talking agents lose (the KB's
+  `DiversityCollapseMultiAgentLLM` paper says the same from the other
+  side). The output folder may not be inside `workdir`.
+- The merger only groups finding ids; code checks the grouping and counts.
+  A grouping with a missing id, a repeated id or an unknown id is asked
+  again with the problems; after the last attempt code repairs it and the
+  repair is recorded in the result.
+- Counts are kept per model and per wording. An item at "6 of 12" can be 6
+  of 6 for one model and 0 of 6 for the other, so one total would hide which
+  model found it.
+- An item is rare when at most `rare_share` (0.34) of the answered trees
+  returned it, or when only one model did while two or more models answered.
+  Rare items are checked, never dropped by count, and nothing is deleted:
+  dropped items stay in the report with the reasons.
+- Wording 1 is always the author's own text; `variations = 1` makes no
+  rephrase call.
+
+```
+af run decision_tree "<task>" [--prompt-file] [--models a,b]
+  [--variations 3] [--executions 2] [--workdir .] [--output-dir]
+  [--rare-share 0.34] [--detach] [--workflow-id]
+```
+
+waits and prints the outcome as JSON (where the files are, how many trees
+failed, how many items each decision got, the spend); `--detach` prints the
+workflow id. It writes
+`answers.json` (the trees' answers), `result.json` (everything) and
+`report.md` (for a human) to the output folder, default
+`~/.agentic_factory/decision_tree/<workflow id>`, and every worker of the
+run (the rephraser, each tree, each merge attempt, each checker) also
+leaves `workers/<name>.json` (its full record: exact prompt, output as
+submitted, its own report, session id, failure, duration and spend) and the
+same name `.md` for a human there, each saved as soon as that worker ends,
+failed or not, so a run that breaks or is cancelled later keeps them. A model is
+`[provider:]model`, e.g. `claude:haiku,opencode-go/muse-ember-1.1`. The
+runner's table is `[decision_tree_activity]`.
+
+Known limits: list-type tasks only; read-only is asked for, not enforced,
+since opencode has no tool allow-list; one merge call holds every finding,
+so very long lists may need splitting later; only the wording varies,
+varying the context is a later step.
+
 ## Autocode
 
 A feature spec becomes tested, committed code on the branch
@@ -1170,7 +1262,7 @@ calls failed. `af cleaner status` shows it in one line
   (`workflow_type`, `keep_completed`, `keep_failed`, `delete_older_than_days`).
   `beads_poll` keeps its newest 1 completed and 3 failed runs, and `cleaner`
   the same for itself, so it cleans its own runs too; `job`, `distill`,
-  `research`, `tutorial`, `write_article` and `autocode` keep their newest 10
+  `research`, `tutorial`, `write_article`, `autocode` and `decision_tree` keep their newest 10
   completed and 10 failed runs. Completed means status Completed or
   ContinuedAsNew; failed is any other closed status (Failed, TimedOut,
   Terminated, Canceled), so a broken tick stays visible for a while. Newest

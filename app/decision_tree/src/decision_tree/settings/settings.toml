@@ -1,0 +1,32 @@
+# Defaults of the decision_tree application. Override without editing this file:
+#   - settings.local.toml next to it (git-ignored), same layout;
+#   - environment variables AF_<TABLE>__<KEY>, e.g. AF_DECISION_TREE__VARIATIONS=5;
+#   - a .env file in the repo root, read on start.
+
+[decision_tree]
+provider = "opencode"                              # provider of a model given without a `provider:` prefix
+models = ["opencode-go/muse-ember-1.1", "opencode-go/deepseek-v4.1-flash"] # models the trees run on, unless the request names its own
+variations = 3                                     # wordings of the task each model answers; wording 1 is the author's own text
+executions = 2                                     # times each model answers each wording
+max_trees = 60                                     # a request for more trees than this is refused
+rare_share = 0.34                                  # an item returned by at most this share of the answered trees is rare
+output_root = "~/.agentic_factory/decision_tree"   # each run's files land in a folder of their own under this one, unless --output-dir names another
+merge_attempts = 2                                 # merger asks (first try plus re-asks with the problems) before the grouping is repaired in code
+
+[rephraser]
+provider = "opencode"                    # provider of the llm step that rewrites the task
+model = "opencode-go/muse-ember-1.1"     # model of the llm step that rewrites the task
+timeout_sec = 300                        # the rephrase llm call's own limit
+
+[merger]
+provider = "opencode"                    # provider of the llm step that groups the findings
+model = "opencode-go/muse-ember-1.1"     # model of the llm step that groups the findings
+timeout_sec = 900                        # the merge llm call's own limit; it reads every finding
+
+[tree]
+timeout_sec = 3600                       # one tree's own limit (one coder job answering one wording once)
+stall_sec = 600                          # a tree with no event for this long is killed
+
+[checker]
+timeout_sec = 3600                       # one checker's own limit (one coder job checking every rare item for one model)
+stall_sec = 600                          # a checker with no event for this long is killed

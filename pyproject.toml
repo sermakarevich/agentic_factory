@@ -18,6 +18,7 @@ distill = { workspace = true }
 research = { workspace = true }
 tutorial = { workspace = true }
 article = { workspace = true }
+decision-tree = { workspace = true }
 autocode = { workspace = true }
 
 [dependency-groups]

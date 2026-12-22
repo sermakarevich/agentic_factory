@@ -27,6 +27,12 @@ from temporal_agentic_factory.workflows.autocode.activities import (
     autocode_test_hashes,
 )
 from temporal_agentic_factory.workflows.autocode.workflow import AutocodeWorkflow
+from temporal_agentic_factory.workflows.decision_tree.activities import (
+    save_answers,
+    save_report,
+    save_worker,
+)
+from temporal_agentic_factory.workflows.decision_tree.workflow import DecisionTreeWorkflow
 from temporal_agentic_factory.workflows.distill.activities import fetch_source, verify_entry
 from temporal_agentic_factory.workflows.distill.workflow import DistillWorkflow
 from temporal_agentic_factory.workflows.job.record import RecordActivity
@@ -64,6 +70,7 @@ async def serve(identity: str) -> None:
                 TutorialWorkflow,
                 ArticleWorkflow,
                 AutocodeWorkflow,
+                DecisionTreeWorkflow,
                 BeadsPollWorkflow,
                 CleanerWorkflow,
             ],
@@ -99,6 +106,9 @@ def _activities(store: Store) -> list[Callable[..., Any]]:
         autocode_old_tests,
         autocode_folders_without_tests,
         autocode_test_hashes,
+        save_answers,
+        save_report,
+        save_worker,
         BeadsPollActivity().poll,
         clean_history,
     ]

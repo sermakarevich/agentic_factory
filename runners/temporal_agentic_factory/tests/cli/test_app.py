@@ -16,7 +16,7 @@ from temporal_agentic_factory.cli.ids import new_id
 from temporal_agentic_factory.settings.load import settings
 from temporal_agentic_factory.settings.model import ProviderSettings
 
-WORKFLOWS = ("job", "research", "distill", "tutorial", "write_article", "autocode")
+WORKFLOWS = ("job", "research", "distill", "tutorial", "write_article", "autocode", "decision_tree")
 
 
 def test_cli_lists_commands() -> None:
