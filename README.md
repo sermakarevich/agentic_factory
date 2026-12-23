@@ -111,6 +111,215 @@ the same recipes scoped to that package.
   worker logs in `~/.local/share/agentic_factory/runner-logs/`;
   job outcomes and sessions in Postgres (`just db`).
 
+## Workflow diagrams
+
+One flowchart per workflow app, following the workflow code in
+`runners/temporal_agentic_factory/.../workflows/<name>/`. Activities run on
+the main queue (`agentic-factory`); coder jobs run as child `job` workflows
+whose coder activity polls the provider's own queue
+(`agentic-factory-coder-<provider>`). The `llm` and `judge` steps are
+activities inside workflows, not workflows of their own. Two scheduled
+single-tick workflows also run on the main queue and are not diagrammed:
+`cleaner` (history trimming, twice a day) and `beads_poll` (disabled unless
+started with `af beads start`).
+
+### job — one coder run (the core every workflow composes)
+
+```mermaid
+flowchart TD
+    req["Job request<br/>job + optional output schema"] --> ses{"session_id already set?"}
+    ses -->|"yes"| ask["ask_for_submission activity<br/>save schema, prompt demands submit"]
+    ses -->|"no"| sessA["create_session activity<br/>coder names the session"]
+    sessA --> ask
+    ask --> exec["execute_job activity — coder queue<br/>one try: spawn coder, stream events,<br/>heartbeat, compaction watch, usage read-back"]
+    exec -->|"retryable failure, attempts left"| exec
+    exec --> ran{"ran OK?"}
+    ran -->|"final failure"| fail["JobOutcome with synthesized<br/>failed report — no submission read"]
+    ran -->|"ok"| read["read_submission activity"]
+    read -->|submitted| rec["record_job activity<br/>write store row"]
+    read -->|"nothing submitted"| rem{"reminders left?"}
+    rem -->|"yes"| rjob["reminder job, same session<br/>execute_job on coder queue"]
+    rjob --> read
+    rem -->|"no"| rec
+    fail --> rec
+    rec --> gate{"output schema requested<br/>and result/output missing?"}
+    gate -->|"yes"| raise["raise typed failure<br/>outcome attached"]
+    gate -->|"no"| done["return JobOutcome"]
+```
+
+Retries are Temporal's, per `[job_activity]`: exponential backoff, a
+rate-limit reset overrides the delay, non-retryable failures
+(`CoderNotFound`, `StructuredOutputNotStated`, ...) stop at once. A missing
+submission earns up to `[job_workflow] submit_reminders` follow-up tries in
+the same session; the workflow still returns the outcome (report `None`)
+when none lands, unless an output schema was requested.
+
+### distill — one source into a knowledge-base entry
+
+```mermaid
+flowchart TD
+    req["DistillRequest<br/>url or local file"] --> fetch["fetch_source activity<br/>download + chunk"]
+    fetch --> plan["plan job (workflow provider)<br/>structured EntryPlan: where it lands"]
+    plan --> wiki["wiki page jobs × chunks — parallel gather<br/>one page per chunk"]
+    wiki --> summary["summary job"]
+    summary --> levels["reader-level jobs — parallel<br/>beginner · intermediate · expert"]
+    levels --> index["index job"]
+    index --> verify["verify_entry activity"]
+    verify -->|"problems remain, attempts left"| index
+    verify -->|"problems exhausted"| bad["fail: EntryNotVerified"]
+    verify -->|clean| file{"root given?"}
+    file -->|"yes"| filejob["file job writes listing<br/>root/topic.md"]
+    file -->|"no"| out["return DistilledEntry"]
+    filejob --> out
+    out --> files["entry folder: index.md · summary.md<br/>beginner/intermediate/expert.md · wiki/ · source/"]
+```
+
+Only the index job repeats in the verify loop (problems feed its next
+prompt; pages are not rewritten). Any child job failing for good stops the
+workflow with its typed failure.
+
+### research — a focus question into a folder of digests
+
+```mermaid
+flowchart TD
+    req["ResearchRequest<br/>topics, focus, n_sources, lenses"] --> loc["locate_target activity<br/>make dated run folder"]
+    loc --> disc["discover job (planning provider)<br/>candidates.json"]
+    disc --> readc["read_candidates activity"]
+    readc -->|"bad file"| bad["fail: BadTopic / BadCandidates"]
+    readc --> rank["judge step × candidates — parallel<br/>shortlist / reserve / rejected"]
+    rank --> assign["assign job (planning provider)<br/>sources + subtopics + lenses"]
+    assign --> dist["child distill × fresh sources<br/>semaphore 3 · failure = skipped row"]
+    dist --> dig["topic digest jobs × subtopics — parallel"]
+    dig --> agg["aggregate jobs ×5 — parallel<br/>digest, overview, agreements,<br/>disagreements, open_questions"]
+    agg --> lens["lens jobs × lenses — parallel"]
+    lens --> ledger["write_ledger activity<br/>sources.md"]
+    ledger --> idx["index job"]
+    idx --> out["return ResearchedTopic<br/>run folder + index.md"]
+```
+
+Child distill failures are the only swallowed failures (ledger row
+`skipped`); every other job's typed failure stops the run at that stage.
+
+### tutorial — a topic into numbered chapters
+
+```mermaid
+flowchart TD
+    req["TutorialRequest<br/>topic, level, formats, review_rounds"] --> name{"name given?"}
+    name -->|"no"| namejob["name job (designer)<br/>structured folder name"]
+    name -->|"yes"| loc
+    namejob --> loc["locate_tutorial activity<br/>make folder + specs/"]
+    loc --> design["design job (designer)<br/>structured plan + specs"]
+    design --> gate{"plan_problems clean?"}
+    gate -->|"no"| bad["fail: BadPlan<br/>before any writer runs"]
+    gate -->|"yes"| fan["chapters × all — parallel gather"]
+    fan --> write["write job (writer)"]
+    write --> review["review job (reviewer)<br/>structured passed / problems"]
+    review -->|passed| done["chapter done"]
+    review -->|"problems, rewrites left"| rewrite["rewrite job with problems"]
+    rewrite --> write
+    review -->|"no rewrites left"| failed["chapter failed<br/>problems kept, others continue"]
+    done --> fin
+    failed --> fin["finish job (designer)<br/>consistency pass + index.md"]
+    fin --> out["return TutorialOutcome<br/>per-chapter status + fixes + spend"]
+```
+
+Each chapter loops write → review → rewrite on its own; a failed chapter
+never blocks the others, and the finish job runs regardless.
+
+### write_article — a sketch into an article with materials
+
+```mermaid
+flowchart TD
+    req["sketch (+ optional topic)<br/>materials_per_section"] --> topics["list_topics activity"]
+    topics --> struct["structure job (structurer)<br/>structured sections by kind"]
+    struct --> gate{"structure_problems clean?"}
+    gate -->|"no"| bad["fail: BadStructure"]
+    gate -->|"yes"| loc["locate_article activity<br/>make article folder + sketch.md"]
+    loc --> res["research jobs × non-pointer sections — parallel<br/>failure leaves section with no materials"]
+    res --> judge["judge step × every material — parallel<br/>relevance + authority<br/>failure counts as relevance 0"]
+    judge --> keep["keep: relevance ≥ min_relevance<br/>capped per section kind"]
+    keep --> dedup{"material already in KB?"}
+    dedup -->|"yes"| linkkb["linked in place"]
+    dedup -->|"no, web"| dist["child distill × materials<br/>semaphore 3 · failure = skipped"]
+    linkkb --> links
+    dist --> links["links job (linker)<br/>index.md of materials"]
+    links --> write["write job (writer)"]
+    write --> out["return ArticleOutcome<br/>article, words, notes, spend"]
+```
+
+Degradation is deliberate: a failed research job or judge degrades that
+material/section (empty or relevance 0) instead of failing the run; only
+the structure, links and write jobs are fatal.
+
+### autocode — a feature spec into tested, committed code
+
+```mermaid
+flowchart TD
+    req["AutocodeRequest<br/>repo, feature, spec"] --> branch["autocode_branch activity<br/>clean tree → feature branch"]
+    branch --> reqjob["requirements job<br/>units with after-deps"]
+    reqjob --> files1["check REQUIREMENTS.md exists · commit"]
+    files1 --> failjobs["failure-case jobs × units — parallel<br/>check files exist · commit"]
+    failjobs --> basel["baseline job → commands<br/>check: pre-existing suite green"]
+    basel -->|"red"| basered["fail: BaselineRed"]
+    basel --> scaffold["scaffold job · commit"]
+    scaffold --> testjobs["test jobs × units + e2e — parallel<br/>no empty test folder · commit"]
+    testjobs --> red["proven red: old tests green,<br/>new tests red · lock test hashes"]
+    red --> waves["implementation waves by after-deps<br/>parallel within a wave · commit per unit"]
+    waves --> impl["implement job (unit)"]
+    impl --> lock{"locked tests unchanged?"}
+    lock -->|"changed"| lockfail["fail: TestsChanged"]
+    lock -->|"ok"| unitcheck["check unit tests"]
+    unitcheck -->|"green"| nxt{"more units / waves?"}
+    unitcheck -->|"red, fixes left"| fix["fix job, same session<br/>with failing output"]
+    fix --> impl
+    unitcheck -->|"red, attempts exhausted"| unitred["fail: UnitRed"]
+    nxt -->|"more"| impl
+    nxt -->|"done"| align["align job · full suite green?"]
+    align -->|"red"| suitered["fail: SuiteRed"]
+    align --> review["review job (review model)"]
+    review -->|code findings| rfix["review-fix job · recheck · commit"]
+    review -->|none, or tests-only| gate
+    rfix --> gate["gate loop: lint + typecheck<br/>+ full suite + feature tests"]
+    gate -->|"all green"| out["return Autocoded<br/>branch, commits, findings, spend"]
+    gate -->|"red, fixes left"| gfix["gate-fix job with failing runs"]
+    gfix --> gate
+    gate -->|"red, attempts exhausted"| gated["fail: GateRed"]
+```
+
+Every coder job must verdict `done` (else `JobNotDone`); structured jobs
+get same-session resubmits for invalid stated output. Review test findings
+are never fixed — the test files are hash-locked — they ride along in the
+outcome for the human.
+
+### random_forest — one task asked many times, merged and counted
+
+```mermaid
+flowchart TD
+    req["RandomForestRequest<br/>prompt, models, variations, executions"] --> open["open_folder activity<br/>fail BadFolder if folder holds a run"]
+    open --> reword{"variations > 1?"}
+    reword -->|"yes"| repl["rephraser llm step<br/>failure degrades to author's wording"]
+    reword -->|"no"| trees
+    repl --> trees["tree jobs × models×variations×executions — all parallel<br/>structured items · failures recorded, non-fatal"]
+    trees --> savea["save_answers activity<br/>answers.json"]
+    savea --> gate{"≥1 tree answered?"}
+    gate -->|"no"| noans["fail: NoAnswers"]
+    gate -->|"yes"| merge["merger llm step → grouping<br/>every finding in exactly one group"]
+    merge --> prob{"grouping problems?"}
+    prob -->|"yes, attempts left"| merge
+    prob -->|"still dirty at end"| repair["repair best grouping<br/>drop invented, dedupe, missing alone"]
+    prob -->|clean| count
+    repair --> count["count occurrences<br/>rare = share ≤ rare_share,<br/>or only 1 model, or only 1 wording"]
+    count --> rare{"any rare items?"}
+    rare -->|"no"| report
+    rare -->|"yes"| check["checker job × one per model — parallel<br/>vote keep/drop on every rare item"]
+    check --> decide["decide: kept if keeps > half asked<br/>dropped if drops > half, else disputed"]
+    decide --> report["save_report activity<br/>result.json + report.md"]
+    report --> out["return RandomForestOutcome<br/>decisions + spend"]
+```
+
+Answers are saved before anything downstream can fail, and single-tree
+failures never fail the run — only zero answers or an unparseable merge do.
+
 ## Creating a new workflow
 
 A workflow is three pieces: an **app** package (the domain: contract,
