@@ -1072,3 +1072,15 @@ sources one module per kind** (Oct 1).
   Rejected: keeping `decision_tree` as an alias, since two names for one
   workflow is how settings and cleaner rules drift apart. Old runs and
   their output folders keep the old name and are not moved.
+- **The repo is public under the Unlicense** (2026-12-23). The private
+  repo was renamed `agentic_factory` and published; a public repo with
+  no license is all rights reserved, so the most open license was
+  chosen on purpose: the Unlicense, a public-domain dedication with no
+  conditions whatsoever — no attribution, no notice to preserve, no
+  warranty. Why: the point is that anyone can take the whole factory,
+  including into a closed product, without asking. Rejected: MIT (the
+  same freedoms plus one condition, copies must keep the copyright and
+  license notice), 0BSD (equally condition-free, but a license grant
+  rather than a dedication; the difference matters only where a
+  public-domain dedication is not recognized), and Apache-2.0 (adds a
+  patent grant, and a notice obligation with it).

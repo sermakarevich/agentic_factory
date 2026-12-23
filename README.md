@@ -251,3 +251,10 @@ Copy `cli/distill.py`. The shape that matters:
 - A submitted job sits queued: check the matching `agentic-factory-coder-<provider>`
   queue has a poller (`temporal task-queue describe --task-queue <queue>`)
   and read the coders log under `runner-logs/`.
+
+## License
+
+[Unlicense](UNLICENSE) — this software is released into the public
+domain: anyone may copy, modify, publish, use, compile, sell, or
+distribute it for any purpose, commercial or non-commercial, with no
+conditions and no attribution required.
