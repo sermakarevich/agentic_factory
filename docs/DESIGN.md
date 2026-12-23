@@ -372,10 +372,10 @@ roles share (`runner.py`, `coders.py`, `other_coders.py`, `client.py`, `identity
   override, then app settings.
 - `af run <workflow> ...` is the one verb that starts a workflow
   (`cli/run.py`, the only place the workflows are listed): `job`, `research`,
-  `distill`, `tutorial`, `write_article`, `autocode`, `decision_tree`. `af run` and `af run --help` list them
+  `distill`, `tutorial`, `write_article`, `autocode`, `random_forest`. `af run` and `af run --help` list them
   with one line each, the shell completes their names, and a name it does
   not know fails with
-  `unknown workflow 'x'; choose from: job, research, distill, tutorial, write_article, autocode, decision_tree`
+  `unknown workflow 'x'; choose from: job, research, distill, tutorial, write_article, autocode, random_forest`
   (plus `to run a job: af run job "<prompt>"` when it looks like a prompt).
 - `factory run job PROMPT [--workdir] [--provider] [--model] [--timeout-sec]
   [--stall-sec] [--context-limit-tokens] [--tools]` starts one job and
@@ -986,7 +986,7 @@ workflow id. `--name`, `--topic`, `--date`, `--media`, `--root`,
 `--materials-per-section` and `--<role>-provider`/`--<role>-model` override
 the settings.
 
-## Decision tree
+## Random forest
 
 A list-type task (bugs, risks, ideas, facts) is asked many times under small
 variations, and the answers are merged: each item is counted, how many
@@ -999,7 +999,7 @@ one wording of the task once (`models x wordings x executions` trees). An
 same thing. A tree is never called a run: in this repo a run is one
 execution of a workflow.
 
-The application half lives in `app/decision_tree`, plain Python with no
+The application half lives in `app/random_forest`, plain Python with no
 Temporal: `contract.py` (the request, wording, tree, finding, merged item,
 votes and outcome), `forest.py` (the trees and the state the workflow
 grows), `merge.py` (check and repair the grouping), `count.py` (counts per
@@ -1008,12 +1008,12 @@ and what they decide),
 `report.py` (`result.json` and `report.md`), `worker.py` (each worker's
 record as files under `workers/`), `folder.py` (opens a run's output
 folder), `prompts/` and `settings/`
-(`[decision_tree]`, `[rephraser]`, `[merger]`, `[tree]`, `[checker]`).
+(`[random_forest]`, `[rephraser]`, `[merger]`, `[tree]`, `[checker]`).
 
-The runner half lives in `runners/temporal_agentic_factory/workflows/decision_tree/`:
+The runner half lives in `runners/temporal_agentic_factory/workflows/random_forest/`:
 `activities.py` (`open_folder`, `save_worker`, `save_answers`, `save_report`) and `workflow.py`
-(`DecisionTreeWorkflow`, type name `decision_tree`); the command is
-`cli/decision_tree.py`. Child jobs are named `tree/<model>/w1/e1` and
+(`RandomForestWorkflow`, type name `random_forest`); the command is
+`cli/random_forest.py`. Child jobs are named `tree/<model>/w1/e1` and
 `check/<model>`.
 
 ```
@@ -1070,7 +1070,7 @@ Rules:
   rephrase call.
 
 ```
-af run decision_tree "<task>" [--prompt-file] [--models a,b]
+af run random_forest "<task>" [--prompt-file] [--models a,b]
   [--variations 3] [--executions 2] [--workdir .] [--output-dir]
   [--rare-share 0.34] [--detach] [--workflow-id]
 ```
@@ -1080,7 +1080,7 @@ failed, how many items each decision got, the spend); `--detach` prints the
 workflow id. It writes
 `answers.json` (the trees' answers), `result.json` (everything) and
 `report.md` (for a human) to the output folder, default
-`~/.agentic_factory/decision_tree/<workflow id>`, and every worker of the
+`~/.agentic_factory/random_forest/<workflow id>`, and every worker of the
 run (the rephraser, each tree, each merge attempt, each checker) also
 leaves `workers/<name>.json` (its full record: its prompt, to which af adds
 the submission instructions, output as submitted, its own report, session
@@ -1088,7 +1088,7 @@ id, failure, duration and spend) and the
 same name `.md` for a human there, each saved as soon as that worker ends,
 failed or not, so a run that breaks or is cancelled later keeps them. A model is
 `[provider:]model`, e.g. `claude:haiku,opencode-go/muse-ember-1.1`. The
-runner's table is `[decision_tree_activity]`.
+runner's table is `[random_forest_activity]`.
 
 Known limits: list-type tasks only; read-only is asked for, not enforced,
 since opencode has no tool allow-list; one merge call holds every finding,
@@ -1322,7 +1322,7 @@ calls failed. `af cleaner status` shows it in one line
   (`workflow_type`, `keep_completed`, `keep_failed`, `delete_older_than_days`).
   `beads_poll` keeps its newest 1 completed and 3 failed runs, and `cleaner`
   the same for itself, so it cleans its own runs too; `job`, `distill`,
-  `research`, `tutorial`, `write_article`, `autocode` and `decision_tree` keep their newest 10
+  `research`, `tutorial`, `write_article`, `autocode` and `random_forest` keep their newest 10
   completed and 10 failed runs. Completed means status Completed or
   ContinuedAsNew; failed is any other closed status (Failed, TimedOut,
   Terminated, Canceled), so a broken tick stays visible for a while. Newest

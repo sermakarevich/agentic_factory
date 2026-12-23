@@ -143,7 +143,7 @@ class AutocodeActivitySettings(Table):
     max_attempts: int
 
 
-class DecisionTreeActivitySettings(Table):
+class RandomForestActivitySettings(Table):
     timeout_sec: int
     max_attempts: int
 
@@ -174,4 +174,4 @@ class Settings(Table):
     article_locate_activity: LocateActivitySettings
     article_materials_activity: CandidatesActivitySettings
     autocode_activity: AutocodeActivitySettings
-    decision_tree_activity: DecisionTreeActivitySettings
+    random_forest_activity: RandomForestActivitySettings

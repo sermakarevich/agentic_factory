@@ -7,10 +7,10 @@ from typer.core import TyperGroup
 
 from temporal_agentic_factory.cli.article import write_article
 from temporal_agentic_factory.cli.autocode import autocode
-from temporal_agentic_factory.cli.decision_tree import decision_tree
 from temporal_agentic_factory.cli.distill import distill
 from temporal_agentic_factory.cli.errors import fail
 from temporal_agentic_factory.cli.job import run
+from temporal_agentic_factory.cli.random_forest import random_forest
 from temporal_agentic_factory.cli.research import research
 from temporal_agentic_factory.cli.tutorial import tutorial
 
@@ -53,6 +53,6 @@ run_app.command(name="write_article", short_help="A sketch or topic into a resea
 )
 run_app.command(name="autocode", short_help="A feature spec into tested, committed code.")(autocode)
 run_app.command(
-    name="decision_tree",
+    name="random_forest",
     short_help="Many small models on one task, their items merged and counted.",
-)(decision_tree)
+)(random_forest)

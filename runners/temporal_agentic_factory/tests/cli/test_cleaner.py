@@ -94,7 +94,7 @@ def test_start_creates_the_schedule_with_the_configured_rules(server: FakeServer
         "tutorial",
         "write_article",
         "autocode",
-        "decision_tree",
+        "random_forest",
     }
 
 

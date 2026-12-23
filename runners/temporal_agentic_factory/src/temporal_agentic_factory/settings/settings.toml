@@ -147,7 +147,7 @@ keep_failed = 10
 delete_older_than_days = 3
 
 [[cleaner.rules]]
-workflow_type = "decision_tree"
+workflow_type = "random_forest"
 keep_completed = 10
 keep_failed = 10
 delete_older_than_days = 3
@@ -180,6 +180,6 @@ close_margin_sec = 30  # an activity's start-to-close: the autocode app's git or
 files_timeout_sec = 60  # checking a stage's files on disk, or hashing the feature's tests
 max_attempts = 2       # tries of an autocode activity; a dirty tree, a red test or a timeout is final anyway
 
-[decision_tree_activity]
+[random_forest_activity]
 timeout_sec = 30   # saving answers.json or the run's report: writing a few files
 max_attempts = 3   # tries before the workflow fails; a folder that cannot be written is final anyway

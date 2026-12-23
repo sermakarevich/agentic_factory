@@ -80,16 +80,16 @@ agentic_factory/
         prompts/              # flat .md templates, one per job, rules pasted into each, and prompt.py
         settings/             # provider, models, timeouts, attempts, output tail
       tests/                  # contract, order, lock, run, prompts, written, settings
-    decision_tree/          # the application behind the decision_tree workflow: a list-type task asked many
+    random_forest/          # the application behind the random_forest workflow: a list-type task asked many
                             # times under varied wordings, merged and counted
-      pyproject.toml        # package `decision_tree`; depends on factory_settings
+      pyproject.toml        # package `random_forest`; depends on factory_settings
       justfile
-      src/decision_tree/    # contract, forest (the trees and the state the workflow grows), merge (check and
+      src/random_forest/    # contract, forest (the trees and the state the workflow grows), merge (check and
                             # repair the grouping), count (counts and the rare rule), decide (the votes), report
                             # (result.json and report.md), worker (each worker's record under workers/), folder
                             # (opens a run's output folder, refusing one that holds a run)
         prompts/            # flat .md templates, one per job, and prompt.py
-        settings/           # [decision_tree], rephraser, merger, tree, checker
+        settings/           # [random_forest], rephraser, merger, tree, checker
       tests/                # contract, forest, merge, count, decide, worker, folder, report, prompts, settings
   runners/
     temporal_agentic_factory/ # Temporal binding: installs `agentic_factory`
@@ -115,7 +115,7 @@ agentic_factory/
                               # research per section, judge, child distill runs, links, write)
           autocode/           # activities (branch, commit, check, file checks, old tests, test hashes), workflow
                               # (requirements to gate; code runs git, tests and the test lock)
-          decision_tree/      # activities (open_folder, save_worker, save_answers, save_report), workflow (rephrase, trees at once,
+          random_forest/      # activities (open_folder, save_worker, save_answers, save_report), workflow (rephrase, trees at once,
                               # merge and count, check per model)
         watchers/             # things that watch a state and start workflows
           beads/              # client (bd calls on the database af owns), home ([beads].home),
@@ -130,7 +130,7 @@ agentic_factory/
                               # (cleaner: one clean), schedule (the cleaner schedule: start, status)
         cli/                  # app (the `af` typer app), run (the `af run` group: the one list of
                               # workflows), one module per subject (job, distill, research,
-                              # tutorial, article, autocode, decision_tree: `af run <workflow>`; coders; llm: one model call run
+                              # tutorial, article, autocode, random_forest: `af run <workflow>`; coders; llm: one model call run
                               # here, no Temporal), errors, ids (readable
                               # workflow ids), options, providers (refuses a provider with no settings table), workflows
                               # (status, result, list, cancel, terminate, health)
@@ -146,7 +146,7 @@ agentic_factory/
                               # [research_workflow], [locate_activity], [candidates_activity],
                               # [tutorial_locate_activity], [article_workflow],
                               # [article_locate_activity], [article_materials_activity],
-                              # [autocode_activity], [decision_tree_activity], [job_workflow],
+                              # [autocode_activity], [random_forest_activity], [job_workflow],
                               # [submission_activity], ...)
       tests/                  # mirrors src: workflows/<subject>/, watchers/beads/, cleaner/, cli/;
                               # fakes.py and workers.py (a main worker plus one per coder queue),
@@ -223,17 +223,17 @@ lock, and the git and command calls the workflow's activities make). It
 holds no Temporal and no import from another app; the runner's autocode
 workflow orders its jobs and checks.
 
-**app/decision_tree** owns the decision_tree domain: how a list-type task
+**app/random_forest** owns the random_forest domain: how a list-type task
 becomes a merged, counted list of items, with rare items checked by votes
 (the request, wordings, findings, merged items, the counts and rare rule,
 the votes, the reports, what each job is asked, where the output lands). It
-holds no Temporal and no import from another app; the runner's decision_tree
+holds no Temporal and no import from another app; the runner's random_forest
 workflow orders its steps and trees.
 
 **runners/temporal_agentic_factory** owns the engine binding and the
 workflows. It wraps app functions as Temporal activities, implements the
 workflows that compose them (the job workflow, the job with structured
-output, distill, research, tutorial, write_article, autocode, decision_tree) and exposes the CLI (`runner`, `coders`, `run job|research|distill|tutorial|write_article|autocode|decision_tree`,
+output, distill, research, tutorial, write_article, autocode, random_forest) and exposes the CLI (`runner`, `coders`, `run job|research|distill|tutorial|write_article|autocode|random_forest`,
 `beads`, `cleaner`, `attributes`). It is grouped by role, then by subject
 inside each role: `workflows/` holds one folder per workflow with its
 activities, `watchers/` the things that watch a state and start

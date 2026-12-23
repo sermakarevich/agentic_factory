@@ -1060,3 +1060,15 @@ sources one module per kind** (Oct 1).
   leak one tree's output to another. Read-only is asked for, not enforced:
   opencode has no tool allow-list. Rejected: defaulting outputs beside the
   task in workdir.
+- **decision_tree is renamed random_forest** (2026-12-23). The workflow asks
+  one task many times, as many independent trees, and merges their items;
+  the result is a forest of answers, and `random_forest` says that.
+  `decision_tree` also named a single tree, which is the opposite of what
+  runs. The rename is clean, with no alias: the app, package and classes,
+  `af run random_forest`, the Temporal type, the `[random_forest]` and
+  `[random_forest_activity]` settings, the cleaner rule and the default
+  output root `~/.agentic_factory/random_forest` all moved. The dated
+  entries above keep the old name: they are the record as it was decided.
+  Rejected: keeping `decision_tree` as an alias, since two names for one
+  workflow is how settings and cleaner rules drift apart. Old runs and
+  their output folders keep the old name and are not moved.

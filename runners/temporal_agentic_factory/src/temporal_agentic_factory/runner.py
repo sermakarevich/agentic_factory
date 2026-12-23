@@ -27,13 +27,6 @@ from temporal_agentic_factory.workflows.autocode.activities import (
     autocode_test_hashes,
 )
 from temporal_agentic_factory.workflows.autocode.workflow import AutocodeWorkflow
-from temporal_agentic_factory.workflows.decision_tree.activities import (
-    open_folder,
-    save_answers,
-    save_report,
-    save_worker,
-)
-from temporal_agentic_factory.workflows.decision_tree.workflow import DecisionTreeWorkflow
 from temporal_agentic_factory.workflows.distill.activities import fetch_source, verify_entry
 from temporal_agentic_factory.workflows.distill.workflow import DistillWorkflow
 from temporal_agentic_factory.workflows.job.record import RecordActivity
@@ -42,6 +35,13 @@ from temporal_agentic_factory.workflows.job.submission import SubmissionActivity
 from temporal_agentic_factory.workflows.job.workflow import JobWorkflow
 from temporal_agentic_factory.workflows.judge.activity import judge
 from temporal_agentic_factory.workflows.llm.activity import llm
+from temporal_agentic_factory.workflows.random_forest.activities import (
+    open_folder,
+    save_answers,
+    save_report,
+    save_worker,
+)
+from temporal_agentic_factory.workflows.random_forest.workflow import RandomForestWorkflow
 from temporal_agentic_factory.workflows.research.activities import (
     locate_target,
     read_candidates,
@@ -71,7 +71,7 @@ async def serve(identity: str) -> None:
                 TutorialWorkflow,
                 ArticleWorkflow,
                 AutocodeWorkflow,
-                DecisionTreeWorkflow,
+                RandomForestWorkflow,
                 BeadsPollWorkflow,
                 CleanerWorkflow,
             ],
