@@ -28,6 +28,7 @@ from temporal_agentic_factory.workflows.autocode.activities import (
 )
 from temporal_agentic_factory.workflows.autocode.workflow import AutocodeWorkflow
 from temporal_agentic_factory.workflows.decision_tree.activities import (
+    open_folder,
     save_answers,
     save_report,
     save_worker,
@@ -106,6 +107,7 @@ def _activities(store: Store) -> list[Callable[..., Any]]:
         autocode_old_tests,
         autocode_folders_without_tests,
         autocode_test_hashes,
+        open_folder,
         save_answers,
         save_report,
         save_worker,

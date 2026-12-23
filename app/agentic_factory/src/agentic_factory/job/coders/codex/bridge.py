@@ -40,6 +40,7 @@ import sys
 from collections.abc import Iterator
 from importlib.metadata import PackageNotFoundError, version
 from itertools import chain
+from pathlib import Path
 from typing import Any
 
 from agentic_factory.job.coders.codex.rpc import Channel, RpcError
@@ -48,7 +49,23 @@ EXECUTABLE = "codex"
 APP_SERVER_ARGS = ["app-server", "--stdio"]
 SANDBOX = "workspace-write"  # thread-level sandbox name
 APPROVAL_POLICY = "never"  # headless: approve nothing, ask nobody
-SANDBOX_POLICY: dict[str, Any] = {"type": "workspaceWrite", "networkAccess": False}
+
+
+def _sandbox_policy() -> dict[str, Any]:
+    """The turn's sandbox policy: workspace-write, plus the ask_human store
+    directory as a writable root, so the sandboxed shell can run the external
+    `ask_human ask` CLI (it must write its SQLite store there; executing the
+    binary itself needs no root). The directory follows the ask_human
+    defaults: ASK_HUMAN_DB's parent, else ASK_HUMAN_HOME, else ~/.ask_human."""
+    db = os.environ.get("ASK_HUMAN_DB", "").strip()
+    if db:
+        root = str(Path(db).expanduser().parent)
+    else:
+        home = os.environ.get("ASK_HUMAN_HOME", "").strip() or str(Path.home() / ".ask_human")
+        root = str(Path(home).expanduser())
+    return {"type": "workspaceWrite", "networkAccess": False, "writableRoots": [root]}
+
+
 DEVELOPER_MESSAGE = "Factory session initialized."  # neutral seed; persistence needs one
 ERROR_METHOD = "factory/error"
 CODER_NOT_FOUND = "coder_not_found"
@@ -284,7 +301,7 @@ def _pump_turn(channel: Channel, session: str, model: str, prompt: str) -> int:
     params: dict[str, Any] = {
         "threadId": session,
         "input": [{"type": "text", "text": prompt}],
-        "sandboxPolicy": dict(SANDBOX_POLICY),
+        "sandboxPolicy": _sandbox_policy(),
         "approvalPolicy": APPROVAL_POLICY,
     }
     if model:

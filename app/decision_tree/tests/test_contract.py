@@ -10,9 +10,14 @@ from pydantic import ValidationError
 
 from decision_tree.contract import (
     DecisionTreeRequest,
+    Group,
+    Item,
     Model,
     Spend,
     Tree,
+    Vote,
+    WhyRare,
+    Wordings,
     model_of,
 )
 from decision_tree.settings.load import settings
@@ -133,6 +138,8 @@ def test_the_output_folder_may_not_be_the_workdir_or_inside_it(tmp_path: Path) -
         _request(workdir=str(workdir), output_dir=str(workdir))
     with pytest.raises(ValueError, match="inside workdir"):
         _request(workdir=str(workdir), output_dir=str(workdir / "out"))
+    with pytest.raises(ValueError, match="inside output_dir"):
+        _request(workdir=str(workdir / "inner"), output_dir=str(workdir))
 
 
 def test_the_output_folder_may_be_next_to_the_workdir(tmp_path: Path) -> None:
@@ -162,6 +169,36 @@ def test_a_tree_wording_and_execution_count_from_1() -> None:
 
 
 def test_spend_adds_up() -> None:
-    total = Spend(cost_usd=1.0, jobs=1) + Spend(cost_usd=0.5, input_tokens=3, jobs=1, unknown=1)
+    total = Spend(cost_usd=1.0, jobs=1, cache_read_tokens=4, cache_write_tokens=1) + Spend(
+        cost_usd=0.5, input_tokens=3, cache_read_tokens=2, cache_write_tokens=5, jobs=1, unknown=1
+    )
 
-    assert total == Spend(cost_usd=1.5, input_tokens=3, jobs=2, unknown=1)
+    assert total == Spend(
+        cost_usd=1.5,
+        input_tokens=3,
+        cache_read_tokens=6,
+        cache_write_tokens=6,
+        jobs=2,
+        unknown=1,
+    )
+
+
+@pytest.mark.parametrize("fields", [{"title": "  ", "detail": "d"}, {"title": "t", "detail": ""}])
+def test_a_blank_item_title_or_detail_is_refused(fields: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        Item.model_validate(fields)
+
+
+def test_a_blank_vote_reason_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        Vote.model_validate(
+            {"item": "I02", "keep": True, "why": WhyRare.easy_to_miss.value, "reason": " "}
+        )
+
+
+def test_a_blank_group_title_or_wording_is_not_refused() -> None:
+    # only what a tree or checker submits is pattern-checked; a group title
+    # may be blank (the longest member's title then stands in) and a wording
+    # may be blank (it is dropped when the wordings are built)
+    assert Group(title="", members=["f1"]).title == ""
+    assert Wordings(wordings=[""]).wordings == [""]

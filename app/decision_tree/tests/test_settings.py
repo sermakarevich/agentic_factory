@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 from factory_settings.load import load
+from pydantic import ValidationError
 
 import decision_tree.settings.load
 from decision_tree.settings.load import settings
-from decision_tree.settings.model import Settings
+from decision_tree.settings.model import DecisionTreeSettings, Settings
 
 FOLDER = Path(decision_tree.settings.load.__file__).parent
 
@@ -63,6 +64,13 @@ def test_every_setting_line_carries_a_comment() -> None:
         if not stripped or stripped.startswith("#") or stripped.startswith("["):
             continue
         assert "#" in line, line
+
+
+def test_merge_attempts_below_one_is_refused() -> None:
+    shipped = _shipped()["decision_tree"]
+    assert isinstance(shipped, dict)
+    with pytest.raises(ValidationError):
+        DecisionTreeSettings.model_validate({**shipped, "merge_attempts": 0})
 
 
 def test_env_overrides_a_key(monkeypatch: pytest.MonkeyPatch) -> None:

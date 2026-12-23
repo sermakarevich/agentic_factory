@@ -29,7 +29,9 @@ async def compact(harness: Harness, job: Job, session_id: str, callback: Callbac
 
 async def _compaction_outcome(harness: Harness, job: Job, session_id: str) -> str:
     """`requested`, or `failed:` with the tail of what the command said."""
-    proc = await start_process(harness.compact_command(session_id), job.workdir, stdout=DEVNULL)
+    proc = await start_process(
+        harness.compact_command(session_id, job.model), job.workdir, stdout=DEVNULL
+    )
     limit = min(job.stall_sec, job.timeout_sec)
     try:
         _, stderr = await asyncio.wait_for(proc.communicate(), timeout=limit)

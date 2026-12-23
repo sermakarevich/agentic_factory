@@ -109,6 +109,11 @@ autostart-install N="2":
     set -euo pipefail
     agents="$HOME/Library/LaunchAgents"; here="$(pwd)"; logs="{{runner_logs}}"
     jst="$(command -v just)"; path="$(dirname "$jst"):$(dirname "$(command -v uv)"):$(dirname "$(command -v temporal)"):/usr/bin:/bin"
+    for cli in claude codex opencode; do # provider CLIs live in different dirs (e.g. ~/.opencode/bin); the launchd PATH must see them or the coder raises CoderNotFound
+        bin="$(command -v "$cli" 2>/dev/null || true)"
+        if [[ -n "$bin" ]]; then path="$path:$(dirname "$bin")"; fi
+    done
+    path="$(printf '%s' "$path" | tr ':' '\n' | awk '!seen[$0]++' | paste -sd: -)" # dedupe, keep order
     mkdir -p "$agents" "$logs"
     plist() { # label, keepalive, log, command
         cat > "$agents/$1.plist" <<PLIST

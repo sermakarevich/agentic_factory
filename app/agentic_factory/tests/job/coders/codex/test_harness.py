@@ -137,7 +137,7 @@ def test_session_commands_create_compact_and_answer() -> None:
     harness = CodexHarness()
     prefix = [sys.executable, "-m", "agentic_factory.job.coders.codex.bridge"]
     assert harness.new_session_command("/w") == [*prefix, "create"]
-    assert harness.compact_command("thr_1") == [*prefix, "compact", "thr_1"]
+    assert harness.compact_command("thr_1", "any-model") == [*prefix, "compact", "thr_1"]
     assert harness.parse_session('{"thread": {"id": "thr_1"}}') == "thr_1"
     assert harness.parse_session('{"threadId": "thr_2"}') == "thr_2"
     assert harness.parse_session("thr_3\n") == "thr_3"

@@ -53,7 +53,7 @@ def test_command_passes_the_compaction_threshold_within_claude_limits(
     monkeypatch.setattr(settings.job, "compact_at_tokens", 5)
     low = ClaudeHarness().command(job)
     assert low[low.index("--autocompact") + 1] == "100000"  # claude's minimum
-    compact = ClaudeHarness().compact_command("s1")
+    compact = ClaudeHarness().compact_command("s1", "any-model")
     assert compact[:3] == ["claude", "-p", "/compact"] and "s1" in compact
 
 

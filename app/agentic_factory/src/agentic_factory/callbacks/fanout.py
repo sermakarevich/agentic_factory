@@ -19,6 +19,9 @@ class Fanout(JobCallback):
     async def on_event(self, event: Event) -> None:
         await _each(self.callbacks, lambda callback: callback.on_event(event))
 
+    async def on_line(self) -> None:
+        await _each(self.callbacks, lambda callback: callback.on_line())
+
     async def on_end(self, end: JobEnd) -> None:
         await _each(self.callbacks, lambda callback: callback.on_end(end))
 

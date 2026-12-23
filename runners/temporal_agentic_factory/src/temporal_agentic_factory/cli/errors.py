@@ -17,7 +17,7 @@ STATUSES = (
     "TimedOut",
 )
 
-WORKFLOW_TYPES = ("job", "distill", "beads_poll")
+WORKFLOW_TYPES = ("job", "distill", "beads_poll", "decision_tree")
 
 
 def normalize_status(value: str) -> str:

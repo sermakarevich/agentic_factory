@@ -18,7 +18,7 @@ agentic_factory/
       justfile
       src/agentic_factory/    # event.py, failure.py, tokens.py, callback.py, logging_setup.py: what every layer shares
         job/                  # contract, callback, engine, session, continuation, ledger, usage, stats, context, outcome, record, defaults
-          coders/             # harness base, catalog, decode; claude/, opencode/ and codex/
+          coders/             # harness base, catalog, decode, turn; claude/, opencode/, codex/ and agy/
           process/            # spawn, kill, environment, workdir, tail: the coder process
           report/             # contract (the report the coder submits), failure (the one code makes
                               # for a job the engine could not finish)
@@ -86,10 +86,11 @@ agentic_factory/
       justfile
       src/decision_tree/    # contract, forest (the trees and the state the workflow grows), merge (check and
                             # repair the grouping), count (counts and the rare rule), decide (the votes), report
-                            # (result.json and report.md), worker (each worker's record under workers/)
+                            # (result.json and report.md), worker (each worker's record under workers/), folder
+                            # (opens a run's output folder, refusing one that holds a run)
         prompts/            # flat .md templates, one per job, and prompt.py
         settings/           # [decision_tree], rephraser, merger, tree, checker
-      tests/                # contract, forest, merge, count, decide, worker, report, prompts, settings
+      tests/                # contract, forest, merge, count, decide, worker, folder, report, prompts, settings
   runners/
     temporal_agentic_factory/ # Temporal binding: installs `agentic_factory`
       pyproject.toml        # package `temporal_agentic_factory`
@@ -114,7 +115,7 @@ agentic_factory/
                               # research per section, judge, child distill runs, links, write)
           autocode/           # activities (branch, commit, check, file checks, old tests, test hashes), workflow
                               # (requirements to gate; code runs git, tests and the test lock)
-          decision_tree/      # activities (save_worker, save_answers, save_report), workflow (rephrase, trees at once,
+          decision_tree/      # activities (open_folder, save_worker, save_answers, save_report), workflow (rephrase, trees at once,
                               # merge and count, check per model)
         watchers/             # things that watch a state and start workflows
           beads/              # client (bd calls on the database af owns), home ([beads].home),

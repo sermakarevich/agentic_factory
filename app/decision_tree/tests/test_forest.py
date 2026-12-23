@@ -123,7 +123,7 @@ def test_the_forest_counts_its_answers_items_and_spend() -> None:
             _item("I04", rare=True),
         ],
         checkers=[Checker(model="alpha", spend=Spend(jobs=1, cost_usd=0.5))],
-        spend=Spend(jobs=2, cost_usd=2.0),
+        llm_spend=Spend(jobs=2, cost_usd=2.0),
     )
 
     assert [answer.tree.model.label for answer in forest.answered] == ["alpha"]
@@ -142,7 +142,7 @@ def test_the_outcome_carries_the_run() -> None:
             Answer(tree=_tree("beta"), failure="no answer"),
         ],
         items=[_item("I01"), _item("I02", rare=True, decision=Decision.dropped)],
-        spend=Spend(jobs=1),
+        llm_spend=Spend(jobs=1),
     )
 
     outcome = forest.outcome()

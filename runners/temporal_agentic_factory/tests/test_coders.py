@@ -13,6 +13,10 @@ from temporal_agentic_factory.workflows.job.coder_queue import coder_queue
 from tests.fakes import FakeStore
 
 
+def test_agy_is_among_the_providers() -> None:
+    assert "agy" in settings.providers
+
+
 async def test_one_worker_per_provider_on_its_queue_with_its_limit() -> None:
     providers = {
         "claude": ProviderSettings(max_concurrent=1),

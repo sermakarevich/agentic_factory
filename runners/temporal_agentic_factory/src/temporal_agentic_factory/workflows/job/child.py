@@ -1,6 +1,7 @@
 """A job run as a child workflow of the calling one: its own row in the UI,
 its own history and search attributes."""
 
+from pydantic import ValidationError
 from temporalio import workflow
 from temporalio.workflow import ParentClosePolicy
 
@@ -85,13 +86,23 @@ def failure_text(error: ChildWorkflowError) -> str:
 def raised_for(job: Job, error: ChildWorkflowError) -> BaseException:
     """What a failed child job raises in its parent: a cancellation as it is,
     the child's own typed error (JobFailed, StructuredOutputNotStated, ...)
-    as the same type and message, anything else as the named JobFailed."""
+    as the same type, message and details, anything else as the named JobFailed."""
     if is_cancelled_exception(error):
         return error
     typed = typed_cause(error)
     if typed:
-        return ApplicationError(typed.message, type=typed.type, non_retryable=True)
+        return ApplicationError(typed.message, *typed.details, type=typed.type, non_retryable=True)
     return job_failed(job, failure_text(error))
+
+
+def outcome_of(error: ApplicationError) -> JobOutcome | None:
+    """The outcome of the job that `run_job_with_structured_output` raised
+    for, with its report, session id and spend; None when the error carries
+    none (the child timed out or was terminated)."""
+    try:
+        return JobOutcome.model_validate(error.details[0])
+    except (IndexError, ValidationError):
+        return None
 
 
 def typed_cause(error: FailureError) -> ApplicationError | None:

@@ -1,0 +1,4 @@
+{"event":"init","conversation_id":"23e42086-a83f-4b40-ac84-a366972b7bf1","init":{"model":"gemini-4-neon-high","cwd":"/work","tools":["ask_custom_permission","ask_permission","ask_question"],"permission_mode":"always-proceed"}}
+{"event":"step_update","step_update":{"conversation_id":"23e42086-a83f-4b40-ac84-a366972b7bf1","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"conversation_id":"23e42086-a83f-4b40-ac84-a366972b7bf1","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":5.342847,"usage":{"input_tokens":12906,"output_tokens":352,"thinking_tokens":299,"cache_read_tokens":0,"total_tokens":13258}}}
+{"event":"step_update","step_update":{"conversation_id":"23e42086-a83f-4b40-ac84-a366972b7bf1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"sleep 40; echo woke"}}}}

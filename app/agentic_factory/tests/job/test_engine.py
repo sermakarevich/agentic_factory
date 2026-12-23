@@ -24,12 +24,16 @@ class Recorder(JobCallback):
         self.started: list[Job] = []
         self.events: list[Event] = []
         self.ends: list[JobEnd] = []
+        self.lines = 0
 
     async def on_start(self, job: Job) -> None:
         self.started.append(job)
 
     async def on_event(self, event: Event) -> None:
         self.events.append(event)
+
+    async def on_line(self) -> None:
+        self.lines += 1
 
     async def on_end(self, end: JobEnd) -> None:
         self.ends.append(end)
@@ -170,7 +174,7 @@ class CompactingCoder(ScriptedCoder):
         super().__init__(script)
         self.marker = marker
 
-    def compact_command(self, session_id: str) -> list[str]:
+    def compact_command(self, session_id: str, model: str) -> list[str]:
         return ["sh", "-c", f"echo {session_id} >> {self.marker}"]
 
 
@@ -224,11 +228,48 @@ async def test_resume_of_a_large_session_compacts_first(tmp_path: Path) -> None:
     assert marker.read_text().strip() == "old"
 
 
+async def test_every_line_is_told_also_one_that_makes_no_event_yet() -> None:
+    """opencode's text and tool lines are held until their turn ends."""
+    recorder = Recorder()
+    await run(job(), recorder, harness=ScriptedCoder(f"cat {FIXTURE}"))
+    written = [line for line in FIXTURE.read_text().splitlines() if line]
+    assert recorder.lines == len(written)
+
+
+async def test_the_harness_environment_reaches_the_coder(tmp_path: Path) -> None:
+    class EnvironmentCoder(ScriptedCoder):
+        def environment(self) -> dict[str, str]:
+            return {"AF_PROBE": "probe-value"}
+
+    script = f"echo $AF_PROBE > {tmp_path / 'env.txt'}; cat {FIXTURE}"
+    await run(job(workdir=str(tmp_path)), Recorder(), harness=EnvironmentCoder(script))
+    assert (tmp_path / "env.txt").read_text().strip() == "probe-value"
+
+
+async def test_the_compaction_gets_the_jobs_model(tmp_path: Path) -> None:
+    class ModelCompactingCoder(ScriptedCoder):
+        def __init__(self, script: str, marker: Path) -> None:
+            super().__init__(script)
+            self.marker = marker
+
+        def compact_command(self, session_id: str, model: str) -> list[str]:
+            return ["sh", "-c", f"echo {session_id} {model} >> {self.marker}"]
+
+    marker = tmp_path / "marker"
+    large = settings.job.compact_at_tokens + 1
+    await run(
+        job(workdir=str(tmp_path), model="the-model", session_id="old", session_tokens=large),
+        Recorder(),
+        harness=ModelCompactingCoder(f"cat {FIXTURE}", marker),
+    )
+    assert marker.read_text().strip() == "old the-model"
+
+
 @pytest.mark.usefixtures("compact_at")
 async def test_failed_compaction_is_reported_and_the_run_goes_on(tmp_path: Path) -> None:
     observer = Recorder()
     coder = CompactingCoder(f"cat {FIXTURE}", tmp_path / "unused")
-    coder.compact_command = lambda session_id: ["sh", "-c", "echo boom >&2; exit 3"]  # type: ignore[method-assign]
+    coder.compact_command = lambda session_id, model: ["sh", "-c", "echo boom >&2; exit 3"]  # type: ignore[method-assign]
     result = await run(job(workdir=str(tmp_path)), observer, harness=coder)
     compactions = [e for e in observer.events if e.kind == EventKind.COMPACTION]
     assert compactions[0].content == "compaction failed: boom"

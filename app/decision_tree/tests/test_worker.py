@@ -32,7 +32,14 @@ def _record(**overrides: object) -> WorkerRecord:
         },
         "session_id": "ses_tree1",
         "duration_sec": 12.5,
-        "spend": Spend(cost_usd=0.25, input_tokens=100, output_tokens=50, jobs=1),
+        "spend": Spend(
+            cost_usd=0.25,
+            input_tokens=100,
+            output_tokens=50,
+            cache_read_tokens=20,
+            cache_write_tokens=5,
+            jobs=1,
+        ),
     }
     fields.update(overrides)
     return WorkerRecord.model_validate(fields)
@@ -67,7 +74,10 @@ def test_the_markdown_for_a_tree() -> None:
     assert "- status: ok" in text
     assert "- session id: ses_tree1" in text
     assert "- duration: 12.5 sec" in text
-    assert "- spend: cost_usd=0.25, input_tokens=100" in text
+    assert (
+        "- spend: cost_usd=0.25, input_tokens=100, output_tokens=50, "
+        "cache_read_tokens=20, cache_write_tokens=5, jobs=1, unknown=0" in text
+    )
     assert "## Output" in text
     assert "### Bad pipe" in text
     assert "the pipe is not checked" in text
@@ -152,6 +162,13 @@ def test_a_prompt_with_backtick_fences_gets_a_longer_fence() -> None:
     # the longest run inside the prompt is 4 backticks, so the fence is 5
     assert f"## Prompt\n\n`````\n{prompt}\n`````" in text
     assert text.rstrip().endswith("`````")
+
+
+def test_the_prompt_field_says_af_adds_submission_instructions() -> None:
+    description = WorkerRecord.model_json_schema()["properties"]["prompt"]["description"]
+
+    assert "exactly as this workflow built it" in description
+    assert "af adds the submission instructions after it" in description
 
 
 def test_a_prompt_with_a_short_fence_gets_a_fence_of_four() -> None:

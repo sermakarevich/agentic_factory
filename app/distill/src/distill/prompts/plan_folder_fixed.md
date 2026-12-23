@@ -7,6 +7,10 @@
      source/source.md from $source_md and continue.
    - If it holds source/source.md with a different `Source:` line, or a
      `sources/` subdirectory (a research epic hub), it belongs to another
-     entry: ask with mcp__ask_human__ask_human_question, passing
-     context=<this run's source url $url>. Never overwrite it.
+     entry: ask a human: run
+     `ask_human ask "This folder already exists for another source.
+     Overwrite it, reuse it, or choose a new folder?"
+     --agent-id distill-plan --context "$url"`.
+     It blocks until the human answers and prints the answer on stdout;
+     follow that answer. Never overwrite it on your own.
    - A folder without source/source.md (empty or half built) is used as is.

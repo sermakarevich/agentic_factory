@@ -6,7 +6,14 @@ and writes the files."""
 import json
 from pathlib import Path
 
-from decision_tree.contract import Decision, DecisionTreeOutcome, MergedItem, Spend
+from decision_tree.contract import (
+    Checker,
+    Decision,
+    DecisionTreeOutcome,
+    MergedItem,
+    Spend,
+    WhyRare,
+)
 from decision_tree.forest import Forest
 
 ANSWERS = "answers.json"  # what the trees answered, saved before anything else
@@ -33,9 +40,16 @@ def answers_json(forest: Forest) -> str:
 
 
 def result_json(forest: Forest) -> str:
-    """Everything about the run as JSON: the request, wordings, answers,
-    findings, repairs, items, checkers and spend."""
-    return json.dumps(forest.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n"
+    """Everything about the run as JSON: everything the forest has (its
+    `llm_spend` is the rephrase and merge calls alone), plus `spend`, the
+    total, `decisions`, the counts per decision, and `failed_trees`."""
+    payload = forest.model_dump(mode="json")
+    payload["spend"] = forest.total_spend.model_dump(mode="json")
+    payload["decisions"] = {
+        decision.value: count for decision, count in forest.outcome().decisions.items()
+    }
+    payload["failed_trees"] = forest.failed_trees
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
 def save_answers(forest: Forest) -> str:
@@ -63,7 +77,7 @@ def save_report(forest: Forest) -> DecisionTreeOutcome:
 def report_md(forest: Forest) -> str:
     """The run for a human: the task, one line on its size, a table of all
     the items, the items by decision (empty sections left out), then the
-    wordings, the failed trees and checkers, the merge repairs and the spend."""
+    wordings, the failed trees and checkers, the notes and the spend."""
     parts = [
         "# Decision tree",
         f"## Task\n\n{forest.request.prompt}",
@@ -74,7 +88,7 @@ def report_md(forest: Forest) -> str:
         _wordings_section(forest),
         _failed_section(forest),
         _checkers_section(forest),
-        _repairs_section(forest),
+        _notes_section(forest),
         _spend_section(forest),
     ]
     return "\n\n".join(parts) + "\n"
@@ -194,11 +208,21 @@ def _count_lines(forest: Forest, item: MergedItem) -> list[str]:
 
 
 def _vote_lines(item: MergedItem) -> list[str]:
-    """The item's votes, one line each: checker, keep or drop, why, reason."""
-    return [
-        f"- vote {vote.model}: {'keep' if vote.keep else 'drop'} ({vote.why.value}): {vote.reason}"
-        for vote in item.votes
-    ]
+    """The item's votes, one line each: checker, keep or drop, why, reason.
+    A counted duplicate vote names what it duplicates; a vote that was not
+    counted ends with why not."""
+    lines = []
+    for vote in item.votes:
+        line = (
+            f"- vote {vote.model}: {'keep' if vote.keep else 'drop'}"
+            f" ({vote.why.value}): {vote.reason}"
+        )
+        if vote.why is WhyRare.duplicate and vote.duplicate_of and not vote.ignored:
+            line += f" (duplicate of {vote.duplicate_of})"
+        if vote.ignored:
+            line += f" (not counted: {vote.ignored})"
+        lines.append(line)
+    return lines
 
 
 def _wordings_section(forest: Forest) -> str:
@@ -214,15 +238,26 @@ def _failed_section(forest: Forest) -> str:
 
 
 def _checkers_section(forest: Forest) -> str:
-    """The checkers, each with its failure (or that it voted)."""
-    lines = [f"- {checker.model}: {checker.failure or 'ok'}" for checker in forest.checkers]
+    """The checkers, each with its failure, or that it voted — and on which
+    rare items it cast no vote, when it stayed silent on some."""
+    lines = [f"- {checker.model}: {_checker_status(checker)}" for checker in forest.checkers]
     return "## Checkers\n\n" + ("\n".join(lines) if lines else "None.")
 
 
-def _repairs_section(forest: Forest) -> str:
-    """The repairs code made to the merger's grouping, one line each."""
-    lines = [f"- {repair}" for repair in forest.repairs]
-    return "## Merge repairs\n\n" + ("\n".join(lines) if lines else "None.")
+def _checker_status(checker: Checker) -> str:
+    """One checker's status: its failure, else `ok`, naming the rare items
+    it did not vote on when it missed some."""
+    if checker.failure:
+        return checker.failure
+    if checker.missing:
+        return f"ok; no vote on {', '.join(checker.missing)}"
+    return "ok"
+
+
+def _notes_section(forest: Forest) -> str:
+    """What went wrong and how the run went on, one line each."""
+    lines = [f"- {note}" for note in forest.notes]
+    return "## Notes\n\n" + ("\n".join(lines) if lines else "None.")
 
 
 def _spend_section(forest: Forest) -> str:
@@ -230,7 +265,7 @@ def _spend_section(forest: Forest) -> str:
     checkers, one line each."""
     lines = [
         f"- total: {_spend_line(forest.total_spend)}",
-        f"- rephrase and merge calls: {_spend_line(forest.spend)}",
+        f"- rephrase and merge calls: {_spend_line(forest.llm_spend)}",
         f"- trees: {_spend_line(_added([a.spend for a in forest.answers]))}",
         f"- checkers: {_spend_line(_added([c.spend for c in forest.checkers]))}",
     ]
@@ -238,10 +273,13 @@ def _spend_section(forest: Forest) -> str:
 
 
 def _spend_line(spend: Spend) -> str:
-    """One spend as one line: cost, tokens, jobs and unknowns."""
+    """One spend as one line: cost, tokens (cache reads and writes among
+    them), jobs and unknowns."""
     return (
         f"cost_usd={spend.cost_usd:g}, input_tokens={spend.input_tokens}, "
-        f"output_tokens={spend.output_tokens}, jobs={spend.jobs}, unknown={spend.unknown}"
+        f"output_tokens={spend.output_tokens}, cache_read_tokens={spend.cache_read_tokens}, "
+        f"cache_write_tokens={spend.cache_write_tokens}, jobs={spend.jobs}, "
+        f"unknown={spend.unknown}"
     )
 
 

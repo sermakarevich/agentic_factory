@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -142,6 +143,8 @@ def test_create_reports_missing_executable(
 def test_run_mirrors_only_matching_notifications_including_before_ack(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.delenv("ASK_HUMAN_DB", raising=False)
+    monkeypatch.delenv("ASK_HUMAN_HOME", raising=False)
     early = notification("item/started", {"threadId": SESSION})
     historical = notification(
         "thread/tokenUsage/updated", {"threadId": SESSION, "turnId": "previous-turn"}
@@ -180,9 +183,23 @@ def test_run_mirrors_only_matching_notifications_including_before_ack(
     }
     assert calls[3]["method"] == "turn/start"
     assert calls[3]["params"]["input"] == [{"type": "text", "text": "do the thing"}]
-    assert calls[3]["params"]["sandboxPolicy"] == {"type": "workspaceWrite", "networkAccess": False}
+    assert calls[3]["params"]["sandboxPolicy"] == {
+        "type": "workspaceWrite",
+        "networkAccess": False,
+        "writableRoots": [str(Path.home() / ".ask_human")],
+    }
     assert calls[3]["params"]["approvalPolicy"] == "never"
     assert "model" not in calls[3]["params"]  # empty keeps the thread's
+
+
+def test_sandbox_policy_writable_root_follows_ask_human_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ASK_HUMAN_DB", "/tmp/somewhere/q.db")
+    assert bridge._sandbox_policy()["writableRoots"] == ["/tmp/somewhere"]
+    monkeypatch.delenv("ASK_HUMAN_DB")
+    monkeypatch.setenv("ASK_HUMAN_HOME", "~/elsewhere")
+    assert bridge._sandbox_policy()["writableRoots"] == [str(Path.home() / "elsewhere")]
 
 
 def test_run_applies_nonempty_model(monkeypatch: pytest.MonkeyPatch) -> None:

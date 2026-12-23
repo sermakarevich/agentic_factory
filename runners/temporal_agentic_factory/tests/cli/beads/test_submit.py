@@ -131,6 +131,7 @@ def test_add_takes_priority_and_a_body_file(monkeypatch: Any, tmp_path: Path) ->
 
 
 def test_add_refuses_an_unconfigured_provider(monkeypatch: Any, tmp_path: Path) -> None:
+    monkeypatch.delitem(settings.providers, "codex", raising=False)
     bd = _bd(monkeypatch, _initialised(tmp_path), FakeBd())
     result = _invoke("add", "T", "--cwd", str(tmp_path), "--provider", "codex")
     assert result.exit_code == 1

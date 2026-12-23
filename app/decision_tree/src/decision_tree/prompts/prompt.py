@@ -37,13 +37,13 @@ def merge_prompt(forest: Forest, problems: Sequence[str]) -> str:
 
 def check_prompt(forest: Forest) -> str:
     """One checker's prompt: the task, the rare items with their counts (never
-    which model returned them), and the common items' titles for context."""
+    which model returned them), and the common items for context."""
     return _rendered(
         "check",
         {
             "task": forest.request.prompt,
             "rare_items": _rare_items(forest),
-            "common_titles": _common_titles(forest),
+            "common_items": _common_items(forest),
         },
     )
 
@@ -62,23 +62,58 @@ def _findings(forest: Forest) -> str:
 def _rare_items(forest: Forest) -> str:
     """The rare items for a checker: id, title, where it is, its detail and
     how many of the answered trees returned it; `(none)` when there are none."""
-    blocks = [_rare_item(item, forest.answered_trees) for item in forest.rare_items]
+    blocks = [_rare_item(item, forest) for item in forest.rare_items]
     return "\n\n".join(blocks) or "(none)"
 
 
-def _rare_item(item: MergedItem, answered: int) -> str:
-    """One rare item for a checker, with no word on which model returned it."""
+def _rare_item(item: MergedItem, forest: Forest) -> str:
+    """One rare item for a checker, with no word on which model returned it:
+    its own where and detail first, then every differing version the trees
+    gave as `also reported as:` lines."""
+    shown = f"{item.where}\n  {item.detail}"
+    also = _also_reported(item, forest)
+    if also:
+        shown += f"\n  also reported as:\n{also}"
     return (
-        f"- [{item.id}] {item.title} (returned by {item.trees} of {answered} trees)\n"
-        f"  where: {item.where}\n"
-        f"  {item.detail}"
+        f"- [{item.id}] {item.title} (returned by {item.trees} of "
+        f"{forest.answered_trees} trees)\n"
+        f"  where: {shown}"
     )
 
 
-def _common_titles(forest: Forest) -> str:
-    """The common items by title, for a checker judging duplicates."""
-    lines = [f"- {item.title}" for item in forest.common_items]
+def _also_reported(item: MergedItem, forest: Forest) -> str:
+    """The item's other versions, one `where | detail` line per differing
+    (where, detail) among its member findings — never which model returned
+    any of them. Empty when every member says what is already shown."""
+    by_id = {finding.id: finding for finding in forest.findings}
+    seen = {(item.where, item.detail)}
+    lines: list[str] = []
+    for member in item.members:
+        finding = by_id.get(member)
+        if finding is None:
+            continue
+        version = (finding.item.where, finding.item.detail)
+        if version in seen:
+            continue
+        seen.add(version)
+        lines.append(f"  - {_one_line(version[0])} | {_one_line(version[1])}")
+    return "\n".join(lines)
+
+
+def _common_items(forest: Forest) -> str:
+    """The common items for a checker judging duplicates, one line each as
+    `- [I03] title (where)`; `(none)` when there are none."""
+    lines = [_common_item(item) for item in forest.common_items]
     return "\n".join(lines) or "(none)"
+
+
+def _common_item(item: MergedItem) -> str:
+    """One common item on one line: its id and title, and its where in
+    brackets when it has one."""
+    line = f"- [{item.id}] {_one_line(item.title)}"
+    if item.where:
+        line += f" ({_one_line(item.where)})"
+    return line
 
 
 def _one_line(text: str) -> str:

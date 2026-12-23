@@ -151,11 +151,16 @@ async def run_job_here(job: Job, output_schema: Schema | None = None) -> JobOutc
 
 def _raise_without_output(job: Job, outcome: JobOutcome) -> None:
     """The named JobFailed for a job that failed for good; the named
-    StructuredOutputNotStated for one that never submitted its output."""
-    done_or_raised(job, outcome)
+    StructuredOutputNotStated for one that never submitted its output. Each
+    carries the outcome, so the caller can still keep the report, the
+    session id and the spend."""
+    if outcome.result is None:
+        raise job_failed(job, outcome.failure, outcome)
     if outcome.output is None:
         message = _named(job, NOT_SUBMITTED)
-        raise ApplicationError(message, type="StructuredOutputNotStated", non_retryable=True)
+        raise ApplicationError(
+            message, outcome, type="StructuredOutputNotStated", non_retryable=True
+        )
 
 
 async def _ran(job: Job) -> JobOutcome:
@@ -239,9 +244,10 @@ def done_or_raised(job: Job, outcome: JobOutcome) -> JobOutcome:
     return outcome
 
 
-def job_failed(job: Job, failure: str) -> ApplicationError:
-    """The JobFailed error a workflow stops on, with the job's name in front."""
-    return ApplicationError(_named(job, failure), type="JobFailed", non_retryable=True)
+def job_failed(job: Job, failure: str, *details: JobOutcome) -> ApplicationError:
+    """The JobFailed error a workflow stops on, with the job's name in front;
+    `details` is the job's outcome, when the caller should get it."""
+    return ApplicationError(_named(job, failure), *details, type="JobFailed", non_retryable=True)
 
 
 def _named(job: Job, failure: str) -> str:

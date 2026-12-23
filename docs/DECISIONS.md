@@ -127,6 +127,34 @@ queues.
   limit is the backstop, and after `ContextPressure` Temporal retries with
   the same session.
 
+### agy: Gemini models through the Antigravity CLI
+
+- **Chosen** (2026-12-22). A harness that starts `agy -p` per try, like
+  claude and opencode, with its own embedded server (`--no-server`).
+  Rejected: `agy acp` (a JSON-RPC session like Codex's bridge), since the
+  plain stream already carries turns, tools, usage and errors; and agy's
+  shared background server, which serves the owner's own windows and lacks
+  the job's environment.
+- **The session costs no model call.** agy refuses an id we choose, but
+  started with a closed input it opens a conversation, prints the id and
+  exits (3 s). Rejected: a first "say ready" prompt, 13k tokens per job and
+  a stray message in every conversation.
+- **Totals are summed from the steps.** `result.usage` covers the whole
+  conversation: a second try that read 2,360 tokens was reported as 20,009.
+- **Compaction names the model.** Without it agy compacted a Gemini
+  conversation with the owner's default model, another company's.
+- **A kill asks first** (SIGTERM, a few seconds, then SIGKILL), for every
+  coder. agy runs shell commands in a process group of their own: after a
+  bare SIGKILL a `sleep 173` lived on; after SIGTERM agy had stopped it and
+  exited in 0.5 s. Rejected: walking the process tree with `ps` before the
+  kill, which races with commands just being started.
+- **Every line is a heartbeat, not only every event.** A turn is held back
+  until its tools have ended, so three 5-minute commands in one turn make no
+  event for 15 minutes; Temporal gives up after 11 and would start a second
+  try in the same conversation. The coder is alive as long as it writes
+  lines, which is also what the engine's stall limit counts. Rejected: a
+  longer heartbeat limit (a dead runner would be noticed later).
+
 ### Persistence: one row per event in Postgres
 
 - **Chosen.** `common/factory_store`: SQLAlchemy Core tables, alembic
@@ -987,14 +1015,34 @@ sources one module per kind** (Oct 1).
   and wordings.
 - **Rare items are checked, never dropped by count** (2026-12-22). An item
   is rare when at most `rare_share` (0.34) of the answered trees returned
-  it, or when only one model did while two or more models answered. One
-  coder job per model checks all rare items in workdir, says why each was
-  rare and votes keep or drop; more keeps is `kept`, more drops `dropped`,
-  equal or no votes `disputed` for the human; non-rare items are `common`.
+  it, or when only one model (or only one wording) did while two or more
+  answered. One coder job per model checks all rare items in workdir, says
+  why each was rare and votes keep or drop; more than half of the checkers
+  asked decide `kept` or `dropped`, anything else is `disputed` for the
+  human; non-rare items are `common`.
   Nothing is deleted: dropped items stay in the report with the reasons.
   Why: the rare items in the measured run were reasonable points, so a low
   count is not a wrong answer. Rejected: dropping rare items by count, and
   deciding keep or drop in code.
+- **More than half of the checkers asked decide a rare item, and a
+  duplicate points backwards** (2026-12-22). A majority of the votes that
+  came in let one checker drop an item alone when the other failed or
+  skipped it; now such an item is `disputed`. A `duplicate` vote counts only
+  when it names a common item or a rare item listed earlier, since two
+  copies of one finding, each voted a duplicate of the other, were both
+  dropped and the finding was lost. Both found by the workflow's first
+  review of its own code. Rejected: asking a silent checker again (one more
+  job for what the human can settle), and merging the copies in code.
+- **A decision_tree run never writes into another run's folder**
+  (2026-12-22). A folder that already holds a run is refused before any
+  model is paid. Why: a reused `--output-dir` or `--workflow-id` replaced
+  the earlier answers without a word. Rejected: a dated subfolder inside
+  the folder the user named (the files would not be where they asked).
+- **Runner tests cannot reach the machine's own Temporal** (2026-12-22).
+  `tests/conftest.py` points the client at a port nothing listens on. Why:
+  two tests expect a job for `codex` to be refused; on a machine with
+  `codex` in `settings.local.toml` it was accepted, and the test started a
+  real job. Rejected: fixing only those two tests.
 - **Wording 1 is the author's own text** (2026-12-22). The rephrase llm
   step rewrites the task into other wordings; wording 1 is always the
   author's exact text, so `variations = 3` asks for 2 rewrites and
@@ -1007,7 +1055,7 @@ sources one module per kind** (Oct 1).
 - **The decision_tree output folder is never inside the workdir**
   (2026-12-22). Answers, result and report land outside workdir, by default
   in `~/.agentic_factory/decision_tree/<workflow id>`; a folder inside
-  workdir is refused. Why: trees run in workdir and must not see each
+  workdir is refused, and so is a workdir inside the output folder. Why: trees run in workdir and must not see each
   other's answers, and writing there would dirty the user's repo and could
   leak one tree's output to another. Read-only is asked for, not enforced:
   opencode has no tool allow-list. Rejected: defaulting outputs beside the

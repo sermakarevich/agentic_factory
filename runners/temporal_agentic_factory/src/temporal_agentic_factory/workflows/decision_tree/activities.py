@@ -1,11 +1,14 @@
-"""The decision_tree activities: each worker's record saved as it ends, the
-trees' answers saved before anything else can fail, and the run's report
-saved at the end. Each is a one-line wrapper around the app's functions, on
-a thread; a folder that cannot be written fails at once, no retry."""
+"""The decision_tree activities: the output folder opened before any model
+is paid for, each worker's record saved as it ends, the trees' answers
+saved before anything else can fail, and the run's report saved at the
+end. Each is a one-line wrapper around the app's functions, on a thread; a
+folder that cannot be used fails at once, no retry."""
 
 import asyncio
 
 from decision_tree.contract import DecisionTreeOutcome, WorkerRecord
+from decision_tree.folder import FolderInUse
+from decision_tree.folder import open_folder as open_folder_at
 from decision_tree.forest import Forest
 from decision_tree.report import save_answers as save_answers_file
 from decision_tree.report import save_report as save_report_file
@@ -20,6 +23,16 @@ class SaveWorkerRequest(BaseModel):
 
     output_dir: str
     record: WorkerRecord
+
+
+@activity.defn
+async def open_folder(output_dir: str) -> None:
+    """The output folder made ready for this run (and refused when it
+    already holds one), before any model is paid for."""
+    try:
+        await asyncio.to_thread(open_folder_at, output_dir)
+    except (FolderInUse, OSError) as error:
+        raise ApplicationError(str(error), type="BadFolder", non_retryable=True) from error
 
 
 @activity.defn

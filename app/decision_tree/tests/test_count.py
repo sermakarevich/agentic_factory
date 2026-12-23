@@ -1,8 +1,8 @@
 """Merged items are counted in distinct trees (overall, per model, per
 wording), most trees first with ties first-found, share over the answered
-trees only, detail from the longest member; an item is rare at or below
-rare_share of the answered trees, or when only one of two or more models
-returned it."""
+trees only, detail from the longest member (its title too when the group's
+is blank); an item is rare at or below rare_share of the answered trees, or
+when only one of two or more models — or wordings — returned it."""
 
 from decision_tree.contract import (
     Answer,
@@ -80,6 +80,31 @@ def test_detail_and_where_come_from_the_member_with_the_longest_detail() -> None
     assert item.where == "b.py:9"
 
 
+def test_a_blank_group_title_takes_the_longest_detail_members_title() -> None:
+    answers = [
+        Answer(
+            tree=_tree("alpha"),
+            items=[Item(title="short title", detail="short", where="a.py:1")],
+        ),
+        Answer(
+            tree=_tree("beta"),
+            items=[
+                Item(
+                    title="the long detail's title",
+                    detail="a much longer detail with the evidence",
+                    where="b.py:9",
+                )
+            ],
+        ),
+    ]
+    findings = findings_of(answers)
+    grouping = Grouping(groups=[Group(title="  ", members=["f1", "f2"])])
+
+    [item] = merged(grouping, findings, answers, rare_share=0.34)
+
+    assert item.title == "the long detail's title"
+
+
 def test_failed_trees_are_left_out_of_the_share_and_the_model_columns() -> None:
     answers = [
         _answer("alpha", titles=["rare bug"]),
@@ -151,31 +176,69 @@ def test_most_trees_first_and_ties_in_the_order_first_found() -> None:
 
 def test_share_is_at_most_rare_share_makes_an_item_rare() -> None:
     # 1 of 3 answered trees is below 0.34
-    assert is_rare(trees=1, answered=3, by_model={"a": 1, "b": 0}, rare_share=0.34)
+    assert is_rare(
+        trees=1, answered=3, by_model={"a": 1, "b": 0}, by_wording={1: 1, 2: 0}, rare_share=0.34
+    )
     # exactly at the share is rare ("at most")
-    assert is_rare(trees=1, answered=2, by_model={"a": 1, "b": 0}, rare_share=0.5)
-    # above the share, from both models, is not
-    assert not is_rare(trees=2, answered=3, by_model={"a": 1, "b": 1}, rare_share=0.34)
+    assert is_rare(
+        trees=1, answered=2, by_model={"a": 1, "b": 0}, by_wording={1: 1, 2: 0}, rare_share=0.5
+    )
+    # above the share, from both models and both wordings, is not
+    assert not is_rare(
+        trees=2, answered=3, by_model={"a": 1, "b": 1}, by_wording={1: 1, 2: 1}, rare_share=0.34
+    )
 
 
 def test_only_one_model_returning_an_item_is_rare_at_6_of_12() -> None:
     # half the trees returned it, but all of them one model's: rare
-    assert is_rare(trees=6, answered=12, by_model={"a": 6, "b": 0}, rare_share=0.34)
+    assert is_rare(
+        trees=6, answered=12, by_model={"a": 6, "b": 0}, by_wording={1: 3, 2: 3}, rare_share=0.34
+    )
     # the same 6 of 12 shared by both models is not rare
-    assert not is_rare(trees=6, answered=12, by_model={"a": 3, "b": 3}, rare_share=0.34)
+    assert not is_rare(
+        trees=6, answered=12, by_model={"a": 3, "b": 3}, by_wording={1: 3, 2: 3}, rare_share=0.34
+    )
+
+
+def test_only_one_wording_returning_an_item_is_rare_at_6_of_12() -> None:
+    # half the trees returned it, but all of them one wording's: rare
+    assert is_rare(
+        trees=6, answered=12, by_model={"a": 3, "b": 3}, by_wording={1: 6, 2: 0}, rare_share=0.34
+    )
+    # the same 6 of 12 shared by both wordings is not rare
+    assert not is_rare(
+        trees=6, answered=12, by_model={"a": 3, "b": 3}, by_wording={1: 3, 2: 3}, rare_share=0.34
+    )
 
 
 def test_with_only_one_model_answered_the_model_rule_does_not_apply() -> None:
     # one model answered all 12 trees; 6 of 12 is above the share, not rare
-    assert not is_rare(trees=6, answered=12, by_model={"a": 6}, rare_share=0.34)
+    assert not is_rare(
+        trees=6, answered=12, by_model={"a": 6}, by_wording={1: 3, 2: 3}, rare_share=0.34
+    )
     # ...but the share rule still applies to that one model
-    assert is_rare(trees=1, answered=12, by_model={"a": 1}, rare_share=0.34)
+    assert is_rare(
+        trees=1, answered=12, by_model={"a": 1}, by_wording={1: 1, 2: 0}, rare_share=0.34
+    )
+
+
+def test_with_only_one_wording_answered_the_wording_rule_does_not_apply() -> None:
+    # one wording answered all 12 trees; 6 of 12 is above the share, not rare
+    assert not is_rare(
+        trees=6, answered=12, by_model={"a": 3, "b": 3}, by_wording={1: 6}, rare_share=0.34
+    )
+    # ...but the share rule still applies to that one wording
+    assert is_rare(
+        trees=1, answered=12, by_model={"a": 1, "b": 0}, by_wording={1: 1}, rare_share=0.34
+    )
 
 
 def test_with_one_answered_tree_nothing_is_rare() -> None:
-    assert not is_rare(trees=1, answered=1, by_model={"a": 1}, rare_share=0.34)
-    assert not is_rare(trees=0, answered=1, by_model={"a": 0, "b": 0}, rare_share=0.34)
-    assert not is_rare(trees=0, answered=0, by_model={}, rare_share=0.34)
+    assert not is_rare(trees=1, answered=1, by_model={"a": 1}, by_wording={1: 1}, rare_share=0.34)
+    assert not is_rare(
+        trees=0, answered=1, by_model={"a": 0, "b": 0}, by_wording={1: 0, 2: 0}, rare_share=0.34
+    )
+    assert not is_rare(trees=0, answered=0, by_model={}, by_wording={}, rare_share=0.34)
 
 
 def test_merged_items_carry_the_rare_flag() -> None:

@@ -61,17 +61,21 @@ def _cleaned_rewrites(request: DecisionTreeRequest, rewrites: list[str]) -> list
 
 class Forest(BaseModel):
     """The run so far: the request and its wordings, the trees' answers and
-    the findings named from them, the merger's repairs, the merged items,
-    the checkers, and the spend of the rephrase and merge calls."""
+    the findings named from them, notes on what went wrong and how the run
+    went on, the merged items, the checkers, and the spend of the rephrase
+    and merge calls alone (`llm_spend`; the total is `total_spend`)."""
 
     request: DecisionTreeRequest
     wordings: list[str] = Field(default_factory=list)
     answers: list[Answer] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
-    repairs: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What went wrong and how the run went on, one note each.",
+    )
     items: list[MergedItem] = Field(default_factory=list)
     checkers: list[Checker] = Field(default_factory=list)
-    spend: Spend = Field(default_factory=Spend)
+    llm_spend: Spend = Field(default_factory=Spend)
 
     @property
     def answered(self) -> list[Answer]:
@@ -108,7 +112,11 @@ class Forest(BaseModel):
     def total_spend(self) -> Spend:
         """Everything spent: rephrase and merge calls, trees and checkers."""
         return _added(
-            [self.spend, *[a.spend for a in self.answers], *[c.spend for c in self.checkers]]
+            [
+                self.llm_spend,
+                *[a.spend for a in self.answers],
+                *[c.spend for c in self.checkers],
+            ]
         )
 
     def outcome(self, report_path: str = "", result_path: str = "") -> DecisionTreeOutcome:

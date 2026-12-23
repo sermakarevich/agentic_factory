@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 from decision_tree.contract import DecisionTreeOutcome, DecisionTreeRequest
+from decision_tree.folder import FolderInUse
+from decision_tree.folder import open_folder as open_folder_file
 from decision_tree.forest import Forest
 from decision_tree.report import save_answers as save_answers_file
 from decision_tree.report import save_report as save_report_file
@@ -31,7 +33,11 @@ from agentic_factory.job.submission.submit import Submitted
 from agentic_factory.step.llm.contract import LlmCall, LlmResult
 from agentic_factory.tokens import Tokens
 from temporal_agentic_factory.workflows.decision_tree.activities import SaveWorkerRequest
-from temporal_agentic_factory.workflows.decision_tree.workflow import DecisionTreeWorkflow
+from temporal_agentic_factory.workflows.decision_tree.workflow import (
+    DecisionTreeWorkflow,
+    llm_spend,
+    spend_of,
+)
 from temporal_agentic_factory.workflows.job import search_attributes
 from temporal_agentic_factory.workflows.job.execute import TryResult
 from temporal_agentic_factory.workflows.job.submission import SubmissionRequest
@@ -60,6 +66,9 @@ class World:
 
     tree_items: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     failed_jobs: set[str] = field(default_factory=set)
+    reports: dict[str, JobReport] = field(default_factory=dict)
+    unsubmitted_jobs: set[str] = field(default_factory=set)
+    unsavable_workers: set[str] = field(default_factory=set)
     checker_votes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     wordings_output: dict[str, Any] = field(
         default_factory=lambda: {"wordings": ["Find the bugs, reworded"]}
@@ -84,7 +93,10 @@ async def fake_job(job: Job) -> TryResult:
     if job.name in world.failed_jobs:
         raise ApplicationError("boom", type="FakeBoom", non_retryable=True)
     result = JobResult(
-        session_id=job.session_id, cost_usd=0.1, tokens=Tokens(input=10, output=5), usage_known=True
+        session_id=job.session_id,
+        cost_usd=0.1,
+        tokens=Tokens(input=10, output=5, cache_read=3, cache_write=2),
+        usage_known=True,
     )
     return TryResult(result=result, runner="r1")
 
@@ -102,9 +114,12 @@ async def fake_ask(request: SubmissionRequest) -> AskedJob:
 
 
 @activity.defn(name="read_submission")
-async def fake_read(session_id: str) -> Submitted:
+async def fake_read(session_id: str) -> Submitted | None:
     name = next(job.name for job in reversed(world.jobs) if job.session_id == session_id)
-    return Submitted(report=REPORT, output=fake_output(name))
+    base = name.removesuffix("/reminder")
+    if base in world.unsubmitted_jobs:
+        return None
+    return Submitted(report=world.reports.get(base, REPORT), output=fake_output(base))
 
 
 def fake_output(name: str) -> dict[str, Any]:
@@ -124,21 +139,31 @@ async def fake_llm(call: LlmCall) -> LlmResult:
         return LlmResult(
             output=world.wordings_output,
             model="fake",
-            tokens=Tokens(input=3, output=2),
+            tokens=Tokens(input=3, output=2, cache_read=1, cache_write=1),
             cost_usd=0.01,
         )
     if "groups" in props:
         return LlmResult(
             output=world.groupings.pop(0),
             model="fake",
-            tokens=Tokens(input=4, output=2),
+            tokens=Tokens(input=4, output=2, cache_read=1, cache_write=0),
             cost_usd=0.02,
         )
     raise AssertionError(f"no fake llm output for {sorted(props)}")
 
 
+@activity.defn(name="open_folder")
+async def fake_open_folder(output_dir: str) -> None:
+    try:
+        open_folder_file(output_dir)
+    except (FolderInUse, OSError) as error:
+        raise ApplicationError(str(error), type="BadFolder", non_retryable=True) from error
+
+
 @activity.defn(name="save_worker")
 async def fake_save_worker(request: SaveWorkerRequest) -> str:
+    if request.record.name in world.unsavable_workers:
+        raise ApplicationError("cannot save it", type="BadFolder", non_retryable=True)
     return save_worker_file(request.output_dir, request.record)
 
 
@@ -158,6 +183,7 @@ ACTIVITIES = [
     fake_ask,
     fake_read,
     fake_llm,
+    fake_open_folder,
     fake_save_worker,
     fake_save_answers,
     fake_save_report,
@@ -296,6 +322,7 @@ async def test_the_whole_path_keeps_drops_and_disputes_rare_items(tmp_path: Path
     assert tree["report"]["done"] == ["the output"]
     assert tree["session_id"] == "session:tree/alpha/w1/e1"
     assert tree["failure"] == ""
+    assert (tree["spend"]["cache_read_tokens"], tree["spend"]["cache_write_tokens"]) == (3, 2)
     assert (tmp_path / "out" / "workers" / "tree-alpha-w1-e1.md").is_file()
     checker = worker_record(tmp_path, "check-alpha")
     assert checker["output"] == {
@@ -318,8 +345,11 @@ async def test_one_failed_tree_is_not_fatal(tmp_path: Path) -> None:
     failed = worker_record(tmp_path, "tree-alpha-w1-e2")
     assert "FakeBoom: boom" in failed["failure"]
     assert failed["output"] is None
-    assert failed["report"] is None
-    assert failed["session_id"] == ""
+    # the error carried the job's outcome, so its session id and the failed
+    # report the engine made for it are kept on the record
+    assert failed["session_id"] == "session:tree/alpha/w1/e2"
+    assert failed["report"]["verdict"] == "failed"
+    assert "FakeBoom: boom" in failed["report"]["problems"][0]
     failed_md = (tmp_path / "out" / "workers" / "tree-alpha-w1-e2.md").read_text(encoding="utf-8")
     assert "- status:" in failed_md and "FakeBoom: boom" in failed_md
 
@@ -386,7 +416,7 @@ async def test_a_still_bad_grouping_is_repaired_after_the_last_try(tmp_path: Pat
 
     saved = result_json(tmp_path)
     assert [entry["title"] for entry in saved["items"]] == ["A bug", "Second bug"]
-    assert any("Gave missing finding f2" in repair for repair in saved["repairs"])
+    assert any("Gave missing finding f2" in note for note in saved["notes"])
     assert result.decisions["common"] == 2
 
 
@@ -439,8 +469,271 @@ async def test_a_failed_checker_casts_no_vote(tmp_path: Path) -> None:
     assert "check/beta" in names()
     saved = result_json(tmp_path)
     rare = next(entry for entry in saved["items"] if entry["title"] == "Rare bug")
-    assert rare["decision"] == "kept"
+    # one of the two checkers asked cast no vote, so alpha's keep is not more
+    # than half of those asked: disputed, not kept
+    assert rare["decision"] == "disputed"
     assert [entry["model"] for entry in rare["votes"]] == ["alpha"]
     beta = next(entry for entry in saved["checkers"] if entry["model"] == "beta")
     assert beta["failure"]
-    assert result.decisions["kept"] == 1
+    assert beta["missing"] == ["I02"]
+    alpha = next(entry for entry in saved["checkers"] if entry["model"] == "alpha")
+    assert alpha["missing"] == []
+    assert result.decisions["disputed"] == 1
+
+
+async def test_a_tree_whose_verdict_is_failed_is_a_failed_tree(tmp_path: Path) -> None:
+    failed_report = JobReport(
+        task="t", done=[], not_done=[], problems=["the output is wrong"], verdict=Verdict.FAILED
+    )
+    result = await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=2),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug")],
+            "tree/alpha/w1/e2": [item("A bug")],
+        },
+        reports={"tree/alpha/w1/e1": failed_report},
+        groupings=groupings_for([("A bug", ["f1"])]),
+    )
+
+    assert (result.trees, result.failed_trees) == (2, 1)
+    record = worker_record(tmp_path, "tree-alpha-w1-e1")
+    # its raw output is kept on the record, with the failure it reported
+    assert record["output"] == {"items": [item("A bug")]}
+    assert record["failure"] == "ReportedFailed: the output is wrong"
+    assert record["report"]["verdict"] == "failed"
+    assert [entry["title"] for entry in result_json(tmp_path)["items"]] == ["A bug"]
+
+
+async def test_a_partial_tree_counts_as_answered_and_is_noted(tmp_path: Path) -> None:
+    partial = JobReport(
+        task="t",
+        done=["listed the bugs"],
+        not_done=["did not run the tests"],
+        problems=[],
+        verdict=Verdict.PARTIAL,
+    )
+    result = await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=1),
+        tree_items={"tree/alpha/w1/e1": [item("A bug")]},
+        reports={"tree/alpha/w1/e1": partial},
+        groupings=groupings_for([("A bug", ["f1"])]),
+    )
+
+    assert (result.trees, result.failed_trees) == (1, 0)
+    assert result.decisions["common"] == 1
+    assert (
+        "tree/alpha/w1/e1 reported partial; not done: did not run the tests"
+        in result_json(tmp_path)["notes"]
+    )
+
+
+async def test_a_checker_whose_verdict_is_failed_casts_no_vote(tmp_path: Path) -> None:
+    failed_report = JobReport(
+        task="t", done=[], not_done=[], problems=["checked nothing"], verdict=Verdict.FAILED
+    )
+    result = await _run(
+        tmp_path,
+        _request(tmp_path),
+        tree_items={
+            "tree/alpha/w1/e1": [item("Common bug"), item("Rare bug")],
+            "tree/beta/w1/e1": [item("Common bug")],
+        },
+        groupings=groupings_for([("Common bug", ["f1", "f3"]), ("Rare bug", ["f2"])]),
+        checker_votes={"alpha": [vote("I02", True)], "beta": [vote("I02", False)]},
+        reports={"check/beta": failed_report},
+    )
+
+    saved = result_json(tmp_path)
+    rare = next(entry for entry in saved["items"] if entry["title"] == "Rare bug")
+    assert rare["decision"] == "disputed"
+    beta = next(entry for entry in saved["checkers"] if entry["model"] == "beta")
+    assert beta["failure"] == "ReportedFailed: checked nothing"
+    assert beta["missing"] == ["I02"]
+    record = worker_record(tmp_path, "check-beta")
+    assert record["output"] == {"votes": [vote("I02", False)]}
+    assert record["failure"] == "ReportedFailed: checked nothing"
+    assert result.decisions["disputed"] == 1
+
+
+async def test_a_job_that_submits_nothing_keeps_its_session_and_known_spend(
+    tmp_path: Path,
+) -> None:
+    result = await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=2),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug")],
+            "tree/alpha/w1/e2": [item("A bug")],
+        },
+        unsubmitted_jobs={"tree/alpha/w1/e1"},
+        groupings=groupings_for([("A bug", ["f1"])]),
+    )
+
+    assert (result.trees, result.failed_trees) == (2, 1)
+    record = worker_record(tmp_path, "tree-alpha-w1-e1")
+    assert "StructuredOutputNotStated" in record["failure"]
+    assert record["output"] is None
+    assert record["report"] is None
+    # the session id and the spend the job did report are kept
+    assert record["session_id"] == "session:tree/alpha/w1/e1"
+    assert record["spend"]["unknown"] == 0
+    assert record["spend"]["input_tokens"] >= 10
+    [silent] = [a for a in result_json(tmp_path)["answers"] if a["failure"]]
+    assert silent["spend"]["unknown"] == 0
+
+
+async def test_an_unsavable_worker_record_does_not_stop_the_run(tmp_path: Path) -> None:
+    result = await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=2),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug")],
+            "tree/alpha/w1/e2": [item("A bug")],
+        },
+        unsavable_workers={"tree/alpha/w1/e1"},
+        groupings=groupings_for([("A bug", ["f1", "f2"])]),
+    )
+
+    assert (result.trees, result.failed_trees) == (2, 0)
+    assert not (tmp_path / "out" / "workers" / "tree-alpha-w1-e1.json").exists()
+    assert (tmp_path / "out" / "workers" / "tree-alpha-w1-e2.json").is_file()
+    notes = result_json(tmp_path)["notes"]
+    assert any(
+        note.startswith("Saving worker tree/alpha/w1/e1 failed")
+        and "the run went on without its record" in note
+        for note in notes
+    )
+
+
+async def test_an_output_folder_holding_a_run_is_refused_before_any_job(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir(parents=True)
+    (out / "result.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(WorkflowFailureError) as raised:
+        await _run(
+            tmp_path,
+            _request(tmp_path, models=["claude:alpha"], executions=1),
+            tree_items={"tree/alpha/w1/e1": [item("A bug")]},
+            groupings=groupings_for([("A bug", ["f1"])]),
+        )
+
+    texts = [str(raised.value)]
+    cause: Any = raised.value.cause
+    while cause is not None:
+        texts.append(str(cause))
+        texts.append(getattr(cause, "message", ""))
+        cause = getattr(cause, "cause", None) or cause.__cause__
+    assert "already holds a run" in " ".join(texts)
+
+    assert world.jobs == []
+    assert world.llm_calls == []
+
+
+async def test_the_best_grouping_is_repaired_not_the_last(tmp_path: Path) -> None:
+    result = await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=2),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug"), item("Second bug")],
+            "tree/alpha/w1/e2": [item("A bug")],
+        },
+        # first try: one problem (f2 missing). second try: three problems
+        # (f2 and f3 missing, f99 invented) — the first is repaired
+        groupings=[
+            {"groups": [{"title": "A bug", "members": ["f1", "f3"]}]},
+            {"groups": [{"title": "X", "members": ["f1"]}, {"title": "Y", "members": ["f99"]}]},
+        ],
+    )
+
+    saved = result_json(tmp_path)
+    assert [entry["title"] for entry in saved["items"]] == ["A bug", "Second bug"]
+    assert [entry["members"] for entry in saved["items"]] == [["f1", "f3"], ["f2"]]
+    assert any("Gave missing finding f2" in note for note in saved["notes"])
+    assert result.decisions["common"] == 2
+
+
+async def test_too_few_different_wordings_is_noted(tmp_path: Path) -> None:
+    await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=1, variations=3),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug")],
+            "tree/alpha/w2/e1": [item("A bug")],
+            "tree/alpha/w3/e1": [item("A bug")],
+        },
+        wordings_output={"wordings": ["only one other wording"]},
+        groupings=groupings_for([("A bug", ["f1", "f2", "f3"])]),
+    )
+
+    assert "2 different wordings for 3 asked; the rest repeat" in result_json(tmp_path)["notes"]
+
+
+async def test_too_few_wordings_is_not_noted_when_rephrasing_failed(tmp_path: Path) -> None:
+    await _run(
+        tmp_path,
+        _request(tmp_path, models=["claude:alpha"], executions=1, variations=2),
+        tree_items={
+            "tree/alpha/w1/e1": [item("A bug")],
+            "tree/alpha/w2/e1": [item("A bug")],
+        },
+        wordings_output={"wrong": []},
+        groupings=groupings_for([("A bug", ["f1", "f2"])]),
+    )
+
+    notes = result_json(tmp_path)["notes"]
+    assert any("did not parse" in note for note in notes)
+    assert not any("different wordings" in note for note in notes)
+
+
+async def test_a_silent_checker_is_named_in_the_result_and_the_report(
+    tmp_path: Path,
+) -> None:
+    result = await _run(
+        tmp_path,
+        _request(tmp_path),
+        tree_items={
+            "tree/alpha/w1/e1": [item("Common bug"), item("Rare bug")],
+            "tree/beta/w1/e1": [item("Common bug")],
+        },
+        groupings=groupings_for([("Common bug", ["f1", "f3"]), ("Rare bug", ["f2"])]),
+        checker_votes={"alpha": [], "beta": [vote("I02", True)]},
+    )
+
+    saved = result_json(tmp_path)
+    alpha = next(entry for entry in saved["checkers"] if entry["model"] == "alpha")
+    assert alpha["failure"] == ""
+    assert alpha["missing"] == ["I02"]
+    assert result.decisions["disputed"] == 1
+    report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "alpha: ok; no vote on I02" in report
+
+
+def test_llm_spend_counts_cache_and_unknown_when_nothing_came_back() -> None:
+    nothing = llm_spend(LlmResult(output={}, model="fake", tokens=Tokens(), cost_usd=0.0))
+    assert (nothing.jobs, nothing.unknown) == (1, 1)
+
+    cached = llm_spend(
+        LlmResult(output={}, model="fake", tokens=Tokens(cache_read=4, cache_write=1), cost_usd=0.0)
+    )
+    assert (cached.cache_read_tokens, cached.cache_write_tokens, cached.unknown) == (4, 1, 0)
+
+
+def test_spend_of_a_job_counts_its_cache_tokens() -> None:
+    outcome = JobOutcome(
+        session_id="s",
+        result=JobResult(
+            session_id="s",
+            cost_usd=0.1,
+            tokens=Tokens(input=10, output=5, cache_read=3, cache_write=2),
+            usage_known=True,
+        ),
+    )
+
+    spend = spend_of(outcome)
+
+    assert (spend.cache_read_tokens, spend.cache_write_tokens, spend.unknown) == (3, 2, 0)

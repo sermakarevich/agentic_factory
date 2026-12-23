@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from temporal_agentic_factory.cli import decision_tree as cli
 from temporal_agentic_factory.cli.app import app
+from temporal_agentic_factory.cli.errors import normalize_workflow_type
 
 
 class FakeHandle:
@@ -203,6 +204,86 @@ def test_an_invalid_request_is_refused_with_one_clean_line(
     assert "Value error" not in result.output
     assert "Traceback" not in result.output
     assert result.output.count("af: error:") == 1
+
+
+def test_an_empty_models_option_keeps_the_settings_models(monkeypatch: Any, tmp_path: Path) -> None:
+    client = _client(monkeypatch)
+
+    result = _invoke("Find the bugs", "--models", "", "--workdir", str(tmp_path))
+
+    assert result.exit_code == 0, result.output
+    assert [model.name for model in _request(client).models] == dt_settings.decision_tree.models
+
+
+def test_a_models_option_of_only_commas_and_blanks_keeps_the_settings_models(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    client = _client(monkeypatch)
+
+    result = _invoke("Find the bugs", "--models", " , ,", "--workdir", str(tmp_path))
+
+    assert result.exit_code == 0, result.output
+    assert [model.name for model in _request(client).models] == dt_settings.decision_tree.models
+
+
+def test_an_unknown_merger_llm_provider_is_refused_cleanly(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    client = _client(monkeypatch)
+    monkeypatch.setattr(dt_settings.merger, "provider", "bogus-llm")
+
+    result = _invoke("Find the bugs", "--workdir", str(tmp_path))
+
+    assert result.exit_code == 1
+    assert "llm provider 'bogus-llm' for the merger is not known" in result.output
+    assert "Traceback" not in result.output
+    assert client.args == ()
+
+
+def test_an_unknown_rephraser_llm_provider_is_refused_only_with_more_wordings(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    _client(monkeypatch)
+    monkeypatch.setattr(dt_settings.rephraser, "provider", "bogus-llm")
+
+    one_wording = _invoke("Find the bugs", "--variations", "1", "--workdir", str(tmp_path))
+    assert one_wording.exit_code == 0, one_wording.output
+
+    many_wordings = _invoke("Find the bugs", "--variations", "2", "--workdir", str(tmp_path))
+    assert many_wordings.exit_code == 1
+    assert "llm provider 'bogus-llm' for the rephraser is not known" in many_wordings.output
+
+
+def test_the_workflow_id_help_says_it_names_the_default_output_folder() -> None:
+    result = CliRunner().invoke(app, ["run", "decision_tree", "--help"])
+    text = " ".join(result.output.split())
+
+    assert result.exit_code == 0
+    assert "also names the default output folder" in text
+    assert "used before is refused (its folder holds that run)" in text
+
+
+def test_an_output_folder_holding_a_run_is_refused_before_anything_starts(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    client = _client(monkeypatch)
+    work = tmp_path / "work"
+    work.mkdir()
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "result.json").write_text("{}", encoding="utf-8")
+
+    result = _invoke("Find the bugs", "--workdir", str(work), "--output-dir", str(out))
+
+    assert result.exit_code == 1
+    assert "already holds a run; give another output folder" in result.output
+    assert "Traceback" not in result.output
+    assert client.args == ()
+
+
+def test_decision_tree_is_a_workflow_type() -> None:
+    assert normalize_workflow_type("decision_tree") == "decision_tree"
+    assert normalize_workflow_type("Decision_Tree") == "decision_tree"
 
 
 def test_the_default_output_dir_ends_with_the_workflow_id(monkeypatch: Any, tmp_path: Path) -> None:

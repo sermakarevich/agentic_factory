@@ -38,7 +38,8 @@ def save_worker(output_dir: str, record: WorkerRecord) -> str:
 def worker_md(record: WorkerRecord) -> str:
     """The worker for a human: its name, model, status, session id, duration
     and spend, then its output, its own report (left out when it has none),
-    and last its exact prompt."""
+    and last its prompt exactly as built (af adds the submission
+    instructions after it when a coder runs)."""
     parts = [_header(record), f"## Output\n\n{_output_body(record.output)}"]
     report = _report_section(record.report)
     if report is not None:
@@ -175,8 +176,10 @@ def _list_body(value: Any) -> str:
 
 
 def _prompt_section(prompt: str) -> str:
-    """The exact prompt last, in a fenced block whose fence is longer than
-    any run of backticks inside the prompt, so nothing in it ends the block."""
+    """The prompt last, exactly as this workflow built it (af adds the
+    submission instructions after it when a coder runs; what is saved here
+    does not change), in a fenced block whose fence is longer than any run
+    of backticks inside the prompt, so nothing in it ends the block."""
     fence = _fence_for(prompt)
     return f"## Prompt\n\n{fence}\n{prompt}\n{fence}"
 
@@ -188,10 +191,13 @@ def _fence_for(text: str) -> str:
 
 
 def _spend_line(spend: Spend) -> str:
-    """One spend as one line: cost, tokens, jobs and unknowns."""
+    """One spend as one line: cost, tokens (cache reads and writes among
+    them), jobs and unknowns."""
     return (
         f"cost_usd={spend.cost_usd:g}, input_tokens={spend.input_tokens}, "
-        f"output_tokens={spend.output_tokens}, jobs={spend.jobs}, unknown={spend.unknown}"
+        f"output_tokens={spend.output_tokens}, cache_read_tokens={spend.cache_read_tokens}, "
+        f"cache_write_tokens={spend.cache_write_tokens}, jobs={spend.jobs}, "
+        f"unknown={spend.unknown}"
     )
 
 

@@ -1,7 +1,8 @@
 """answers.json, result.json and report.md are pure functions of the forest;
 saving them into the output folder writes all three and returns the outcome.
 The report carries the task, the size line, the full table (cells escaped),
-the items by decision in order, then wordings, failures, repairs, spend."""
+the items by decision in order, then wordings, failures, checkers, notes,
+spend."""
 
 import json
 from pathlib import Path
@@ -98,7 +99,13 @@ def _forest(output_dir: str = "/out") -> Forest:
                 CheckerVote(
                     model="alpha", keep=True, why=WhyRare.easy_to_miss, reason="checked auth.py"
                 ),
-                CheckerVote(model="beta", keep=True, why=WhyRare.duplicate, reason="seen on login"),
+                CheckerVote(
+                    model="beta",
+                    keep=False,
+                    why=WhyRare.duplicate,
+                    duplicate_of="I01",
+                    reason="seen on login",
+                ),
             ],
         ),
         _item(
@@ -116,7 +123,16 @@ def _forest(output_dir: str = "/out") -> Forest:
             by_model={"alpha": 1, "beta": 0},
             rare=True,
             decision=Decision.dropped,
-            votes=[CheckerVote(model="beta", keep=False, why=WhyRare.wrong, reason="no such code")],
+            votes=[
+                CheckerVote(model="beta", keep=False, why=WhyRare.wrong, reason="no such code"),
+                CheckerVote(
+                    model="alpha",
+                    keep=True,
+                    why=WhyRare.wrong,
+                    reason="looked right to me",
+                    ignored="keep is only with easy_to_miss",
+                ),
+            ],
         ),
     ]
     return Forest(
@@ -126,13 +142,13 @@ def _forest(output_dir: str = "/out") -> Forest:
         findings=[
             Finding(id="f1", tree=_tree("alpha"), item=Item(title="bad | pipe\ntitle", detail="d1"))
         ],
-        repairs=["Dropped invented finding f99 from group 'A'."],
+        notes=["Dropped invented finding f99 from group 'A'."],
         items=items,
         checkers=[
-            Checker(model="alpha", spend=Spend(cost_usd=0.5, jobs=1)),
+            Checker(model="alpha", missing=["I03"], spend=Spend(cost_usd=0.5, jobs=1)),
             Checker(model="beta", failure="the checker crashed", spend=Spend(jobs=1, unknown=1)),
         ],
-        spend=Spend(cost_usd=2.0, jobs=2),
+        llm_spend=Spend(cost_usd=2.0, jobs=2, cache_read_tokens=7, cache_write_tokens=3),
     )
 
 
@@ -149,7 +165,12 @@ def test_answers_json_carries_the_answers_and_their_failures() -> None:
 def test_result_json_carries_everything() -> None:
     payload = json.loads(result_json(_forest()))
 
-    assert payload["repairs"] == ["Dropped invented finding f99 from group 'A'."]
+    assert payload["notes"] == ["Dropped invented finding f99 from group 'A'."]
+    assert payload["llm_spend"]["cost_usd"] == 2.0
+    # spend is the total over everything; decisions and failed_trees ride along
+    assert payload["spend"]["cost_usd"] == 3.5
+    assert payload["decisions"] == {"common": 1, "kept": 1, "disputed": 1, "dropped": 1}
+    assert payload["failed_trees"] == 1
     assert [item["id"] for item in payload["items"]] == ["I01", "I02", "I03", "I04"]
     assert payload["items"][1]["decision"] == "kept"
     assert payload["items"][1]["votes"][0]["why"] == "easy_to_miss"
@@ -187,6 +208,9 @@ def test_the_item_sections_come_in_order_with_votes_and_counts() -> None:
     assert "wording 1 1 of 2" in text
     assert "vote alpha: keep (easy_to_miss): checked auth.py" in text
     assert "vote beta: drop (wrong): no such code" in text
+    assert "vote beta: drop (duplicate): seen on login (duplicate of I01)" in text
+    assert "vote alpha: keep (wrong): looked right to me" in text
+    assert "(not counted: keep is only with easy_to_miss)" in text
 
 
 def test_empty_item_sections_are_left_out() -> None:
@@ -201,14 +225,14 @@ def test_empty_item_sections_are_left_out() -> None:
     assert "## Rare, dropped" not in text
 
 
-def test_the_report_ends_with_wordings_failures_repairs_and_spend() -> None:
+def test_the_report_ends_with_wordings_failures_checkers_notes_and_spend() -> None:
     text = report_md(_forest())
 
     positions = [
         text.index("## Wordings"),
         text.index("## Failed trees"),
         text.index("## Checkers"),
-        text.index("## Merge repairs"),
+        text.index("## Notes"),
         text.index("## Spend"),
     ]
     assert positions == sorted(positions)
@@ -219,6 +243,14 @@ def test_the_report_ends_with_wordings_failures_repairs_and_spend() -> None:
     # total = rephrase/merge 2.0 + trees 1.0 + checkers 0.5
     assert "total: cost_usd=3.5" in text
     assert "rephrase and merge calls: cost_usd=2" in text
+    assert "cache_read_tokens=7" in text
+    assert "cache_write_tokens=3" in text
+
+
+def test_a_checker_that_stayed_silent_on_items_says_so() -> None:
+    text = report_md(_forest())
+
+    assert "alpha: ok; no vote on I03" in text
 
 
 def test_the_report_says_where_each_worker_record_is() -> None:

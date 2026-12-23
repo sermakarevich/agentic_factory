@@ -1,0 +1,1 @@
+{"event":"init","conversation_id":"735856fa-866b-47bc-a630-49119046e513","init":{"cwd":"/work","tools":["ask_custom_permission","ask_permission","ask_question"],"permission_mode":"request-review"}}

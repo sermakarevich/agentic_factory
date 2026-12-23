@@ -5,7 +5,9 @@ from agentic_factory.event import Event, ToolCall
 
 class Turn(BaseModel):
     """One model turn as it is being collected: text, the calls the model made,
-    and the tool events for their outputs. Emitted when `step_finish` arrives."""
+    and the tool events for their outputs. Emitted when the coder ends the
+    turn, or when the next turn starts it (agy reports a turn before its
+    tool calls, so it is held back until they have ended)."""
 
     text: list[str] = Field(default_factory=list)
     calls: list[ToolCall] = Field(default_factory=list)

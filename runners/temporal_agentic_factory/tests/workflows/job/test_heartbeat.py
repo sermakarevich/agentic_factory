@@ -28,6 +28,21 @@ async def test_callback_heartbeats_every_event_with_the_count() -> None:
     assert [h.events for h in sent] == [1, 2] and sent[-1].at is not None
 
 
+async def test_a_line_without_an_event_is_a_heartbeat_that_keeps_the_state() -> None:
+    sent: list[Heartbeat] = []
+    env = ActivityEnvironment()
+    env.on_heartbeat = lambda *details: sent.append(details[0])
+    callback = HeartbeatCallback()
+
+    async def feed() -> None:
+        usage = Tokens(input=100)
+        await callback.on_event(Event(kind=EventKind.AI, at=datetime.now(UTC), usage=usage))
+        await callback.on_line()
+
+    await env.run(feed)
+    assert len(sent) == 2 and sent[1] == sent[0] and sent[1].context_tokens == 100
+
+
 async def test_callback_keeps_the_context_size_of_the_last_turn() -> None:
     env = ActivityEnvironment()
     callback = HeartbeatCallback()

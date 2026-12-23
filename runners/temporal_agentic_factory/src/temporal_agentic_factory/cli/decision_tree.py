@@ -6,10 +6,12 @@ from typing import Annotated
 
 import typer
 from decision_tree.contract import DecisionTreeOutcome, DecisionTreeRequest
+from decision_tree.folder import FolderInUse, open_folder
 from decision_tree.forest import trees_of
 from decision_tree.settings.load import settings as dt_settings
 from pydantic import ValidationError
 
+from agentic_factory.step.llm.catalog import LLMS
 from temporal_agentic_factory.cli.errors import fail, run_coro
 from temporal_agentic_factory.cli.ids import new_id
 from temporal_agentic_factory.cli.options import absolute, given
@@ -48,7 +50,8 @@ def decision_tree(
     workflow_id: Annotated[
         str | None,
         typer.Option(
-            help="workflow id to start with; reusing one is idempotent. Empty = generated"
+            help="workflow id to start with; also names the default output folder, so an id "
+            "used before is refused (its folder holds that run). Empty = generated"
         ),
     ] = None,
 ) -> None:
@@ -57,7 +60,9 @@ def decision_tree(
     JSON, or with --detach prints the workflow id. Options left out keep
     the settings defaults. Refused when neither or both of PROMPT and
     --prompt-file are given, the workdir does not exist, the request is
-    invalid, or a provider used has no providers table in settings."""
+    invalid, a tree model's provider has no providers table in settings,
+    an llm provider used is unknown, or the output folder already holds
+    a run."""
     if (prompt is None) == (prompt_file is None):
         raise typer.BadParameter(
             "give the task as PROMPT or with --prompt-file: one of them, not both"
@@ -104,20 +109,38 @@ def decision_tree(
                 for err in error.errors()
             )
         )
-    refuse_unconfigured(
-        *[model.provider for model in request.models],
-        dt_settings.rephraser.provider,
-        dt_settings.merger.provider,
-    )
+    refuse_unconfigured(*[model.provider for model in request.models])
+    refuse_unknown_llms(request)
+    try:
+        open_folder(output_abs)
+    except (FolderInUse, OSError) as error:
+        fail(str(error))
     result = run_coro(_started(request, wid, first, detach))
     typer.echo(result if isinstance(result, str) else result.model_dump_json(indent=2))
 
 
+def refuse_unknown_llms(request: DecisionTreeRequest) -> None:
+    """Exit with a clean error for an llm provider that is not a known llm:
+    the merger's always, the rephraser's only when there is more than one
+    wording (with one, nothing rephrases)."""
+    checks = [("merger", dt_settings.merger.provider)]
+    if request.variations > 1:
+        checks.append(("rephraser", dt_settings.rephraser.provider))
+    for role, provider in checks:
+        if provider not in LLMS:
+            fail(
+                f"llm provider {provider!r} for the {role} is not known;"
+                f" one of {', '.join(sorted(LLMS))}"
+            )
+
+
 def models_of(models: str | None) -> list[str] | None:
-    """The `--models` option as model texts: comma-separated, blanks dropped."""
+    """The `--models` option as model texts: comma-separated, blanks dropped.
+    Nothing given — or only commas and blanks — keeps the settings' models."""
     if models is None:
         return None
-    return [part.strip() for part in models.split(",") if part.strip()]
+    parts = [part.strip() for part in models.split(",") if part.strip()]
+    return parts or None
 
 
 def first_line(prompt: str) -> str:

@@ -7,7 +7,7 @@ import asyncio
 from datetime import timedelta
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
@@ -27,7 +27,7 @@ with workflow.unsafe.imports_passed_through():
         WorkerRecord,
     )
     from decision_tree.count import merged
-    from decision_tree.decide import decided
+    from decision_tree.decide import decided, missing_votes
     from decision_tree.forest import Forest, trees_of, wordings_of
     from decision_tree.merge import findings_of, grouping_problems
     from decision_tree.merge import repaired as repaired_grouping
@@ -47,11 +47,15 @@ with workflow.unsafe.imports_passed_through():
 
     from agentic_factory.failure import BadOutput
     from agentic_factory.job.contract import Job
-    from agentic_factory.job.outcome import JobOutcome
+    from agentic_factory.job.outcome import JobOutcome, verdict_of
+    from agentic_factory.job.report.contract import Verdict
     from agentic_factory.step.llm.contract import LlmCall, LlmResult
     from temporal_agentic_factory.settings.load import settings
     from temporal_agentic_factory.workflows.decision_tree.activities import (
         SaveWorkerRequest,
+    )
+    from temporal_agentic_factory.workflows.decision_tree.activities import (
+        open_folder as open_folder_activity,
     )
     from temporal_agentic_factory.workflows.decision_tree.activities import (
         save_answers as save_answers_activity,
@@ -62,7 +66,10 @@ with workflow.unsafe.imports_passed_through():
     from temporal_agentic_factory.workflows.decision_tree.activities import (
         save_worker as save_worker_activity,
     )
-    from temporal_agentic_factory.workflows.job.child import run_job_with_structured_output
+    from temporal_agentic_factory.workflows.job.child import (
+        outcome_of,
+        run_job_with_structured_output,
+    )
     from temporal_agentic_factory.workflows.llm.workflow import run_llm
     from temporal_agentic_factory.workflows.progress import log
 
@@ -79,18 +86,35 @@ class DecisionTreeWorkflow:
 
     @workflow.run
     async def run(self, request: DecisionTreeRequest) -> DecisionTreeOutcome:
-        forest = await reworded(Forest(request=request))
+        forest = await opened(Forest(request=request))
+        forest = await reworded(forest)
         forest = await answered(forest)
         forest = await grouped(forest)
         forest = await checked(forest)
         return await save_report(forest)
 
 
+async def opened(forest: Forest) -> Forest:
+    """The output folder checked and made ready, before any model is paid
+    for: a folder that already holds a run fails here, at once."""
+    cfg = settings.decision_tree_activity
+    await workflow.execute_activity(
+        open_folder_activity,
+        forest.request.output_dir,
+        start_to_close_timeout=timedelta(seconds=cfg.timeout_sec),
+        retry_policy=RetryPolicy(maximum_attempts=cfg.max_attempts),
+        summary="output folder",
+    )
+    log(f"output folder ready: {forest.request.output_dir}")
+    return forest
+
+
 async def reworded(forest: Forest) -> Forest:
     """The task's wordings: the author's first, then the rephraser's.
     Skipped when there is one variation; a rephrasing that failed for
     good goes on with the author's wording alone, and says so in the
-    repairs."""
+    notes. Too few different wordings back is noted too, unless the
+    rephrasing already has a failure note."""
     if forest.request.variations == 1:
         forest.wordings = wordings_of(forest.request, [])
         log("wordings: 1 (the author's own)")
@@ -110,29 +134,42 @@ async def reworded(forest: Forest) -> Forest:
         if is_cancelled_exception(error):
             raise
         failure = activity_failure_text(error)
-        await saved_worker(forest.request.output_dir, llm_record("rephrase", call, None, failure))
-        forest.spend = forest.spend + Spend(jobs=1, unknown=1)
-        forest.repairs.append(
+        await saved_worker(forest, llm_record("rephrase", call, None, failure))
+        forest.llm_spend = forest.llm_spend + Spend(jobs=1, unknown=1)
+        forest.notes.append(
             f"Rephrasing the task failed ({failure}); continuing with the author's wording alone."
         )
         forest.wordings = wordings_of(forest.request, [])
         log("rephrasing failed; continuing with the author's wording alone")
         return forest
-    forest.spend = forest.spend + llm_spend(result)
+    forest.llm_spend = forest.llm_spend + llm_spend(result)
     failure = ""
     try:
         rewrites = result.parsed(Wordings).wordings
     except BadOutput as error:
         failure = str(error)
-        forest.repairs.append(
+        forest.notes.append(
             f"Rephrasing the task did not parse ({error}); "
             "continuing with the author's wording alone."
         )
         rewrites = []
-    await saved_worker(forest.request.output_dir, llm_record("rephrase", call, result, failure))
+    await saved_worker(forest, llm_record("rephrase", call, result, failure))
     forest.wordings = wordings_of(forest.request, rewrites)
+    _note_too_few_wordings(forest, failure)
     log(f"wordings: {len(forest.wordings)}")
     return forest
+
+
+def _note_too_few_wordings(forest: Forest, failure: str) -> None:
+    """The note for too few different wordings back, when the rephrasing
+    itself did not already fail: the rest of the wordings repeat."""
+    if failure:
+        return
+    different = len(set(forest.wordings))
+    if different < forest.request.variations:
+        forest.notes.append(
+            f"{different} different wordings for {forest.request.variations} asked; the rest repeat"
+        )
 
 
 async def answered(forest: Forest) -> Forest:
@@ -174,20 +211,47 @@ async def tree_answered(forest: Forest, tree: Tree) -> Answer:
     it. A job that failed for good and an output that does not validate
     alike; a cancellation is raised as it is."""
     job = tree_job(tree, forest.wordings[tree.wording - 1], forest.request.workdir)
+    stated, outcome, failure = await job_output_or_failure(forest, job, Items)
+    if stated is None:
+        return Answer(tree=tree, failure=failure, spend=_spend_or_unknown(outcome))
+    return Answer(tree=tree, items=stated.items, spend=_spend_or_unknown(outcome))
+
+
+async def job_output_or_failure[Shape: BaseModel](
+    forest: Forest, job: Job, shape: type[Shape]
+) -> tuple[Shape | None, JobOutcome | None, str]:
+    """One job turned into its stated output or its failure, shared by the
+    trees and the checkers: the worker's record saved either way, with the
+    job's own outcome (its report, session id and spend) kept on a failure
+    when the error carries it. Valid output whose own verdict is `failed`
+    is a failure (`ReportedFailed: <its problems>`), its raw output kept
+    in the record; `partial` counts as answered and is noted with what the
+    report lists as not done; any other verdict counts as done."""
     try:
-        outcome = await run_job_with_structured_output(job, Items.model_json_schema())
+        outcome = await run_job_with_structured_output(job, shape.model_json_schema())
     except ApplicationError as error:
         failure = failure_text(error)
-        await saved_worker(forest.request.output_dir, job_record(job, None, failure))
-        return Answer(tree=tree, failure=failure, spend=Spend(jobs=1, unknown=1))
+        failed_outcome = outcome_of(error)
+        await saved_worker(forest, job_record(job, failed_outcome, failure))
+        return None, failed_outcome, failure
     try:
-        stated = Items.model_validate(outcome.output)
+        stated = shape.model_validate(outcome.output)
     except ValidationError as error:
         failure = f"StructuredOutputInvalid: {error}"
-        await saved_worker(forest.request.output_dir, job_record(job, outcome, failure))
-        return Answer(tree=tree, failure=failure, spend=spend_of(outcome))
-    await saved_worker(forest.request.output_dir, job_record(job, outcome, ""))
-    return Answer(tree=tree, items=stated.items, spend=spend_of(outcome))
+        await saved_worker(forest, job_record(job, outcome, failure))
+        return None, outcome, failure
+    verdict = verdict_of(outcome)
+    if verdict is Verdict.FAILED:
+        problems = outcome.report.problems if outcome.report is not None else []
+        failure = f"ReportedFailed: {'; '.join(problems)}"
+        await saved_worker(forest, job_record(job, outcome, failure))
+        return None, outcome, failure
+    await saved_worker(forest, job_record(job, outcome, ""))
+    if verdict is Verdict.PARTIAL and outcome.report is not None:
+        forest.notes.append(
+            f"{job.name} reported partial; not done: {'; '.join(outcome.report.not_done)}"
+        )
+    return stated, outcome, ""
 
 
 def tree_job(tree: Tree, wording: str, workdir: str) -> Job:
@@ -208,8 +272,9 @@ def tree_job(tree: Tree, wording: str, workdir: str) -> Job:
 async def grouped(forest: Forest) -> Forest:
     """The findings merged and counted: an llm step only groups the
     finding ids; code checks every id is in exactly one group, asks again
-    with the problems, and after the last attempt repairs the last
-    grouping that parsed. Skipped when there are no findings."""
+    with the problems, and after the last attempt repairs the best
+    grouping that parsed (the fewest problems; on a tie the later one).
+    Skipped when there are no findings."""
     forest.findings = findings_of(forest.answers)
     if not forest.findings:
         log("no findings to merge")
@@ -217,7 +282,7 @@ async def grouped(forest: Forest) -> Forest:
     log(f"merging {len(forest.findings)} findings")
     cfg = dt_settings.merger
     problems: list[str] = []
-    last_parsed: Grouping | None = None
+    best_parsed: tuple[int, Grouping] | None = None
     for attempt in range(dt_settings.decision_tree.merge_attempts):
         name = f"merge/{attempt + 1}"
         log(f"merging findings, attempt {attempt + 1}")
@@ -234,32 +299,28 @@ async def grouped(forest: Forest) -> Forest:
             if is_cancelled_exception(error):
                 raise
             failure = activity_failure_text(error)
-            await saved_worker(forest.request.output_dir, llm_record(name, call, None, failure))
-            forest.spend = forest.spend + Spend(jobs=1, unknown=1)
+            await saved_worker(forest, llm_record(name, call, None, failure))
+            forest.llm_spend = forest.llm_spend + Spend(jobs=1, unknown=1)
             problems = [f"the merger call failed: {failure}"]
             continue
-        forest.spend = forest.spend + llm_spend(result)
+        forest.llm_spend = forest.llm_spend + llm_spend(result)
         try:
             grouping = result.parsed(Grouping)
         except BadOutput as error:
-            await saved_worker(
-                forest.request.output_dir, llm_record(name, call, result, str(error))
-            )
+            await saved_worker(forest, llm_record(name, call, result, str(error)))
             problems = [f"the merger's output did not parse: {error}"]
             continue
-        last_parsed = grouping
         problems = grouping_problems(grouping, forest.findings)
-        await saved_worker(
-            forest.request.output_dir,
-            llm_record(name, call, result, "; ".join(problems)),
-        )
+        if best_parsed is None or len(problems) <= best_parsed[0]:
+            best_parsed = (len(problems), grouping)
+        await saved_worker(forest, llm_record(name, call, result, "; ".join(problems)))
         if not problems:
             forest.items = merged(
                 grouping, forest.findings, forest.answers, forest.request.rare_share
             )
             log(f"merged into {len(forest.items)} items")
             return forest
-    if last_parsed is None:
+    if best_parsed is None:
         answers_path = Path(forest.request.output_dir) / ANSWERS
         raise ApplicationError(
             "the merger never stated a grouping that parses; "
@@ -267,8 +328,8 @@ async def grouped(forest: Forest) -> Forest:
             type="MergeFailed",
             non_retryable=True,
         )
-    fixed, repairs = repaired_grouping(last_parsed, forest.findings)
-    forest.repairs.extend(repairs)
+    fixed, repairs = repaired_grouping(best_parsed[1], forest.findings)
+    forest.notes.extend(repairs)
     forest.items = merged(fixed, forest.findings, forest.answers, forest.request.rare_share)
     log(f"merged into {len(forest.items)} items after repairs")
     return forest
@@ -291,43 +352,36 @@ async def checked(forest: Forest) -> Forest:
         for model, (_, checker_votes) in zip(forest.request.models, results, strict=True)
         if checker_votes is not None
     }
-    forest.items = decided(forest.items, votes)
+    forest.items = decided(forest.items, votes, asked=len(forest.request.models))
     log("rare items checked")
     return forest
 
 
 async def checker_checked(forest: Forest, model: Model) -> tuple[Checker, Votes | None]:
     """One model's check of every rare item: its votes, or its failure
-    recorded with no vote. A cancellation is raised as it is."""
+    recorded with no vote and every rare item missing. A cancellation is
+    raised as it is."""
     job = checker_job(model, forest)
-    try:
-        outcome = await run_job_with_structured_output(job, Votes.model_json_schema())
-    except ApplicationError as error:
-        failure = failure_text(error)
-        await saved_worker(forest.request.output_dir, job_record(job, None, failure))
+    stated, outcome, failure = await job_output_or_failure(forest, job, Votes)
+    spend = _spend_or_unknown(outcome)
+    if stated is None:
         return (
             Checker(
                 model=model.label,
                 failure=failure,
-                spend=Spend(jobs=1, unknown=1),
+                missing=[item.id for item in forest.rare_items],
+                spend=spend,
             ),
             None,
         )
-    try:
-        votes = Votes.model_validate(outcome.output)
-    except ValidationError as error:
-        failure = f"StructuredOutputInvalid: {error}"
-        await saved_worker(forest.request.output_dir, job_record(job, outcome, failure))
-        return (
-            Checker(
-                model=model.label,
-                failure=failure,
-                spend=spend_of(outcome),
-            ),
-            None,
-        )
-    await saved_worker(forest.request.output_dir, job_record(job, outcome, ""))
-    return Checker(model=model.label, spend=spend_of(outcome)), votes
+    return (
+        Checker(
+            model=model.label,
+            missing=missing_votes(forest.items, stated),
+            spend=spend,
+        ),
+        stated,
+    )
 
 
 def checker_job(model: Model, forest: Forest) -> Job:
@@ -359,24 +413,39 @@ async def save_report(forest: Forest) -> DecisionTreeOutcome:
     return outcome
 
 
-async def saved_worker(output_dir: str, record: WorkerRecord) -> None:
+async def saved_worker(forest: Forest, record: WorkerRecord) -> None:
     """One worker's record saved under the output folder, with the
-    `[decision_tree_activity]` limits, as soon as that worker has ended."""
+    `[decision_tree_activity]` limits, as soon as that worker has ended.
+    A record that cannot be saved does not stop the run: it is logged and
+    noted on the forest, and the run goes on without it. A cancellation is
+    raised as it is."""
     cfg = settings.decision_tree_activity
-    await workflow.execute_activity(
-        save_worker_activity,
-        SaveWorkerRequest(output_dir=output_dir, record=record),
-        start_to_close_timeout=timedelta(seconds=cfg.timeout_sec),
-        retry_policy=RetryPolicy(maximum_attempts=cfg.max_attempts),
-        summary=record.name,
-    )
+    try:
+        await workflow.execute_activity(
+            save_worker_activity,
+            SaveWorkerRequest(output_dir=forest.request.output_dir, record=record),
+            start_to_close_timeout=timedelta(seconds=cfg.timeout_sec),
+            retry_policy=RetryPolicy(maximum_attempts=cfg.max_attempts),
+            summary=record.name,
+        )
+    except ActivityError as error:
+        if is_cancelled_exception(error):
+            raise
+        note = (
+            f"Saving worker {record.name} failed ({activity_failure_text(error)}); "
+            "the run went on without its record."
+        )
+        forest.notes.append(note)
+        log(note)
 
 
 def job_record(job: Job, outcome: JobOutcome | None, failure: str) -> WorkerRecord:
     """One coder job's record: its prompt, provider and model from the job;
     what it submitted, its own report, its session id and its duration from
-    the outcome when there is one. A job that raised for good has no outcome,
-    so its output, report, session id and duration stay empty or unknown."""
+    the outcome when there is one. A job that raised for good may still
+    carry its outcome on the error, and keeps it here; with no outcome at
+    all, its output, report, session id and duration stay empty or
+    unknown."""
     return WorkerRecord(
         name=job.name,
         provider=job.provider,
@@ -395,7 +464,7 @@ def job_record(job: Job, outcome: JobOutcome | None, failure: str) -> WorkerReco
             if outcome is not None and outcome.result is not None
             else None
         ),
-        spend=spend_of(outcome) if outcome is not None else Spend(jobs=1, unknown=1),
+        spend=_spend_or_unknown(outcome),
     )
 
 
@@ -427,6 +496,8 @@ def spend_of(outcome: JobOutcome) -> Spend:
         cost_usd=result.cost_usd,
         input_tokens=result.tokens.input,
         output_tokens=result.tokens.output,
+        cache_read_tokens=result.tokens.cache_read,
+        cache_write_tokens=result.tokens.cache_write,
         jobs=1,
         unknown=0 if result.usage_known else 1,
     )
@@ -434,13 +505,30 @@ def spend_of(outcome: JobOutcome) -> Spend:
 
 def llm_spend(result: LlmResult) -> Spend:
     """One llm call's cost and tokens as this app counts them, counted as
-    one job; a call that failed is counted by its caller as unknown."""
+    one job; a result with no tokens at all and no cost is unknown, and a
+    call that failed is counted by its caller as unknown."""
+    tokens = result.tokens
+    nothing_back = (
+        tokens.input == 0
+        and tokens.output == 0
+        and tokens.cache_read == 0
+        and tokens.cache_write == 0
+        and result.cost_usd == 0
+    )
     return Spend(
         cost_usd=result.cost_usd,
-        input_tokens=result.tokens.input,
-        output_tokens=result.tokens.output,
+        input_tokens=tokens.input,
+        output_tokens=tokens.output,
+        cache_read_tokens=tokens.cache_read,
+        cache_write_tokens=tokens.cache_write,
         jobs=1,
+        unknown=1 if nothing_back else 0,
     )
+
+
+def _spend_or_unknown(outcome: JobOutcome | None) -> Spend:
+    """One job's spend, or one unknown job when the job left no outcome."""
+    return spend_of(outcome) if outcome is not None else Spend(jobs=1, unknown=1)
 
 
 def failure_text(error: ApplicationError) -> str:

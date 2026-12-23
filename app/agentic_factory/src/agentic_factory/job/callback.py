@@ -34,6 +34,11 @@ class JobCallback(Callback):
         """The job as it will run: defaults filled, session made."""
         return
 
+    async def on_line(self) -> None:
+        """The coder wrote a line: it is alive, even when the line makes no event
+        yet (a harness may hold a turn back until its tools have ended)."""
+        return
+
     async def on_end(self, end: JobEnd) -> None:
         """Once per run: on a result, on any error and on a cancellation alike."""
         return

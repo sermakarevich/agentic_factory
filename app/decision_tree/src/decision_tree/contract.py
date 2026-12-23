@@ -110,7 +110,7 @@ class DecisionTreeRequest(BaseModel):
     def request_is_consistent(self) -> Self:
         """Every cross-field rule: models given and uniquely labelled, sizes
         sane and within max_trees, rare_share strictly between 0 and 1, and
-        the output folder outside the workdir."""
+        neither folder inside the other."""
         if not self.models:
             raise ValueError("at least one model is required")
         _check_model_labels(self.models)
@@ -152,14 +152,20 @@ def _check_sizes(request: DecisionTreeRequest) -> None:
 
 
 def _check_output_outside_workdir(workdir: str, output_dir: str) -> None:
-    """Refuse an output folder equal to or inside the workdir (resolved
-    paths): a tree must never be able to find an earlier answer."""
+    """Refuse either folder equal to or inside the other (resolved paths):
+    a tree must never find an earlier answer in the output folder, and a
+    tree working there must never read the other trees' saved answers."""
     work = Path(workdir).resolve()
     output = Path(output_dir).resolve()
     if output == work or output.is_relative_to(work):
         raise ValueError(
             f"output_dir {output} is inside workdir {work}: the output folder may not be "
             "inside the folder the trees work in"
+        )
+    if work.is_relative_to(output):
+        raise ValueError(
+            f"workdir {work} is inside output_dir {output}: the folder the trees work in "
+            "may not be inside the output folder"
         )
 
 
@@ -172,10 +178,11 @@ class Wordings(BaseModel):
 
 class Item(BaseModel):
     """One item one tree states: a short title, what and why with the
-    evidence, and where (a file:line, a url or a section; empty when none)."""
+    evidence, and where (a file:line, a url or a section; empty when none).
+    A blank title or detail is refused at submission, by pattern."""
 
-    title: str
-    detail: str
+    title: str = Field(pattern=r"\S")
+    detail: str = Field(pattern=r"\S")
     where: str = ""
 
 
@@ -206,6 +213,8 @@ class Spend(BaseModel):
     cost_usd: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     jobs: int = 0
     unknown: int = Field(default=0, description="Calls that reported no usage, or a partial one.")
 
@@ -215,6 +224,8 @@ class Spend(BaseModel):
             cost_usd=self.cost_usd + other.cost_usd,
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
             jobs=self.jobs + other.jobs,
             unknown=self.unknown + other.unknown,
         )
@@ -273,7 +284,11 @@ class Vote(BaseModel):
     item: str = Field(description="The merged item's id (`I01`, ...) voted on.")
     keep: bool
     why: WhyRare
-    reason: str
+    duplicate_of: str = Field(
+        default="",
+        description="The id of the item that says it already; only for `duplicate`.",
+    )
+    reason: str = Field(pattern=r"\S")
 
 
 class Votes(BaseModel):
@@ -289,7 +304,15 @@ class CheckerVote(BaseModel):
     model: str = Field(description="The checker's label (its model's label).")
     keep: bool
     why: WhyRare
+    duplicate_of: str = Field(
+        default="",
+        description="The id this vote says the item duplicates; only for `duplicate`.",
+    )
     reason: str
+    ignored: str = Field(
+        default="",
+        description="Why this vote is not counted, in one short phrase; empty when it counts.",
+    )
 
 
 class Decision(StrEnum):
@@ -330,20 +353,29 @@ class Checker(BaseModel):
     failure: str = Field(
         default="", description="Why the checker gave no votes; empty when it did."
     )
+    missing: list[str] = Field(
+        default_factory=list,
+        description="The rare items this checker did not vote on.",
+    )
     spend: Spend = Field(default_factory=Spend)
 
 
 class WorkerRecord(BaseModel):
-    """One model call of a run, kept whole: its exact prompt, what it
-    submitted as output, the report it submitted (a coder job's; an llm call
-    has none), its session id, why it failed, how long it took and what it
-    cost. `session_id` is empty when unknown, `failure` empty when the worker
-    worked, and `duration_sec` None when unknown."""
+    """One model call of a run, kept whole: the prompt exactly as this
+    workflow built it (af adds the submission instructions after it when a
+    coder runs), what it submitted as output, the report it submitted (a
+    coder job's; an llm call has none), its session id, why it failed, how
+    long it took and what it cost. `session_id` is empty when unknown,
+    `failure` empty when the worker worked, and `duration_sec` None when
+    unknown."""
 
     name: str = Field(description="The worker's name (`rephrase`, `tree/<label>/w1/e1`, ...).")
     provider: str
     model: str
-    prompt: str
+    prompt: str = Field(
+        description="The prompt exactly as this workflow built it; af adds the submission "
+        "instructions after it when a coder runs."
+    )
     output: dict[str, Any] | None = Field(
         default=None, description="What the worker submitted, exactly as submitted."
     )

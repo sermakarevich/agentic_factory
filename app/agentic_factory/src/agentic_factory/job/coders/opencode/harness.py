@@ -17,7 +17,7 @@ from agentic_factory.job.coders.opencode.stream import (
     StepTokens,
     ToolStatus,
 )
-from agentic_factory.job.coders.opencode.turn import Turn
+from agentic_factory.job.coders.turn import Turn
 from agentic_factory.job.contract import Job
 from agentic_factory.settings.load import settings
 from agentic_factory.tokens import Tokens, Usage
@@ -70,7 +70,7 @@ class OpencodeHarness(Harness):
             clip = settings.job.error_clip_chars
             raise ValueError(f"no session in: {stdout.strip()[:clip]}") from None
 
-    def compact_command(self, session_id: str) -> list[str]:
+    def compact_command(self, session_id: str, model: str) -> list[str]:
         """Queues a compaction on the session's server; must run in the workdir,
         since opencode scopes sessions by project. Nothing is visible in the
         run's stream; the context shrinks at the next step."""

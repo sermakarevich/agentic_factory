@@ -81,7 +81,7 @@ class CodexHarness(Harness):
         clip = settings.job.error_clip_chars
         raise ValueError(f"no session in: {stdout.strip()[:clip]}") from None
 
-    def compact_command(self, session_id: str) -> list[str]:
+    def compact_command(self, session_id: str, model: str) -> list[str]:
         """Compact the thread in a run of its own, before a resume."""
         return [sys.executable, "-m", BRIDGE_MODULE, "compact", session_id]
 

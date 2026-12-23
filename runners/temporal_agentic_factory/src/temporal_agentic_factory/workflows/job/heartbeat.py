@@ -35,7 +35,9 @@ class Heartbeat(BaseModel):
 
 
 class HeartbeatCallback(JobCallback):
-    """Heartbeats Temporal on every event. The SDK throttles the actual sends."""
+    """Heartbeats Temporal on every event, and on every line without one: the
+    engine calls a coder stalled only when it writes nothing, and Temporal must
+    not give up on it sooner. The SDK throttles the actual sends."""
 
     def __init__(self) -> None:
         self.state = Heartbeat()
@@ -47,6 +49,9 @@ class HeartbeatCallback(JobCallback):
             context_tokens=_context_tokens_after(self.state, event),
             last=described(event),
         )
+        activity.heartbeat(self.state)
+
+    async def on_line(self) -> None:
         activity.heartbeat(self.state)
 
 

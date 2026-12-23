@@ -1,6 +1,8 @@
 """Counting a grouping: one merged item per group, in how many distinct
 trees it came back (overall, per model, per wording), and whether it is rare."""
 
+from collections.abc import Mapping
+
 from decision_tree.contract import Answer, Finding, Group, Grouping, MergedItem
 
 
@@ -11,7 +13,8 @@ def merged(
     order first found, ids `I01`, `I02`, ... in that order. `trees` counts
     distinct trees (one tree listing it twice counts once) and `share` is
     over the answered trees only. Detail and where come from the member with
-    the longest detail, never from the merger."""
+    the longest detail, never from the merger; a blank group title takes
+    that member's title instead."""
     by_id: dict[str, Finding] = {}
     for finding in findings:
         by_id.setdefault(finding.id, finding)
@@ -29,17 +32,31 @@ def merged(
     ]
 
 
-def is_rare(trees: int, answered: int, by_model: dict[str, int], rare_share: float) -> bool:
+def is_rare(
+    trees: int,
+    answered: int,
+    by_model: dict[str, int],
+    by_wording: dict[int, int],
+    rare_share: float,
+) -> bool:
     """Whether an item is rare: at most `rare_share` of the answered trees
-    returned it, or only one model did while two or more models answered
-    (an item can be returned by half the trees yet still be one model's
-    alone). With at most one answered tree nothing is rare."""
+    returned it, or only one model did while two or more models answered,
+    or only one wording did while two or more wordings answered (an item
+    can be returned by half the trees yet still be one model's, or one
+    wording's, alone). With at most one answered tree nothing is rare."""
     if answered <= 1:
         return False
     if trees / answered <= rare_share:
         return True
-    returning = sum(1 for count in by_model.values() if count > 0)
-    return returning == 1 and len(by_model) > returning
+    if _only_one_returned(by_model):
+        return True
+    return _only_one_returned(by_wording)
+
+
+def _only_one_returned[Key](counts: Mapping[Key, int]) -> bool:
+    """Whether exactly one of two or more keys returned the item."""
+    returning = sum(1 for count in counts.values() if count > 0)
+    return returning == 1 and len(counts) > returning
 
 
 def _members_of(group: Group, by_id: dict[str, Finding]) -> list[Finding]:
@@ -61,21 +78,23 @@ def _merged_item(
     first_found: dict[str, int],
 ) -> tuple[int, MergedItem]:
     """One group counted into a merged item (its id is set once the order is
-    known) with its first-found place for the tie-break."""
+    known) with its first-found place for the tie-break. A blank group
+    title takes the title of the member with the longest detail."""
     by_model = _by_model(members, ok_answers)
+    by_wording = _by_wording(members, ok_answers)
     trees = len({finding.tree.name for finding in members})
     longest = max(members, key=lambda finding: len(finding.item.detail))
     item = MergedItem(
         id="",
-        title=group.title,
+        title=group.title if group.title.strip() else longest.item.title,
         detail=longest.item.detail,
         where=longest.item.where,
         members=[finding.id for finding in members],
         trees=trees,
         share=trees / len(ok_answers) if ok_answers else 0.0,
         by_model=by_model,
-        by_wording=_by_wording(members, ok_answers),
-        rare=is_rare(trees, len(ok_answers), by_model, rare_share),
+        by_wording=by_wording,
+        rare=is_rare(trees, len(ok_answers), by_model, by_wording, rare_share),
     )
     return min(first_found[finding.id] for finding in members), item
 

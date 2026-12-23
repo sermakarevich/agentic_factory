@@ -18,11 +18,16 @@ class Harness(ABC):
     compacts_while_running: ClassVar[bool] = False
     """True when `compact_command` may run beside a live session (the coder
     queues it for its next step). False means the coder compacts by itself
-    at the threshold `command` passed on, and the command is for resumes only."""
+    at the threshold `command` passed on (or the one `environment` sets),
+    and the command is for resumes only."""
 
     @abstractmethod
     def command(self, job: Job) -> list[str]:
         """Command line that starts the coder, including model, tools and session."""
+
+    def environment(self) -> dict[str, str]:
+        """Variables the coder needs on top of ours."""
+        return {}
 
     def validate_job(self, job: Job) -> None:
         """Raise a typed failure for a job this harness cannot run."""
@@ -47,8 +52,11 @@ class Harness(ABC):
         return tools
 
     @abstractmethod
-    def compact_command(self, session_id: str) -> list[str]:
-        """Command line that asks the coder to summarize this session's context."""
+    def compact_command(self, session_id: str, model: str) -> list[str]:
+        """Command line that asks the coder to summarize this session's context.
+        Some coders need `model` named in it (agy would otherwise use another
+        company's default model, with its own quota); the others take it and
+        do not use it."""
 
     @abstractmethod
     def parse_line(self, text: str) -> list[Event]:

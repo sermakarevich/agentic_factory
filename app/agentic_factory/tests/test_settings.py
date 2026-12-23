@@ -24,6 +24,8 @@ def test_env_overrides_a_nested_key(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_every_knob_is_a_setting() -> None:
     assert settings.log.content_width > 0
     assert settings.job.failure_tail_chars > 0
+    assert settings.job.stop_wait_sec == 5
+    assert settings.harness.agy.default_model == "gemini-4-neon-high"
     assert settings.harness.claude.autocompact_min_tokens >= 100_000
     assert settings.step.judge.timeout_sec > 0
     assert settings.step.judge.typesafe.price_per_m_input_usd > 0

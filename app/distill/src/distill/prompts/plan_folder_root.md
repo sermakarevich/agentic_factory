@@ -11,9 +11,12 @@
      <PascalName> from the title.
    - Folder-exists rule. If $root/<PascalName> already exists with a
      source/source.md whose `Source:` line differs, or one that is missing
-     or unreadable, it belongs to another entry: ask with
-     mcp__ask_human__ask_human_question, passing context=<this run's source
-     url $url>. Never guess, never overwrite an existing folder.
+     or unreadable, it belongs to another entry: ask a human: run
+     `ask_human ask "This folder already exists for another source.
+     Overwrite it, reuse it, or choose a new folder?"
+     --agent-id distill-plan --context "$url"`.
+     It blocks until the human answers and prints the answer on stdout;
+     follow that answer. Never guess, never overwrite an existing folder.
    - macOS rule: the filesystem is case-insensitive, so $root/Livekit and
      $root/LiveKit are the same folder. A slug that differs only in case
      from an existing folder is the case above, not a new folder.

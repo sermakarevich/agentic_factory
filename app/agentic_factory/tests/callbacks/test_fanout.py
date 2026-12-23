@@ -22,6 +22,9 @@ class Recorder(JobCallback):
     async def on_event(self, event: Event) -> None:
         self.log.append(f"{self.name} {event.kind.value}")
 
+    async def on_line(self) -> None:
+        self.log.append(f"{self.name} line")
+
     async def on_end(self, end: JobEnd) -> None:
         self.log.append(f"{self.name} end")
 
@@ -30,15 +33,17 @@ async def test_everything_reaches_every_callback_in_order() -> None:
     log: list[str] = []
     fanout = Fanout(Recorder("a", log), Recorder("b", log))
     await fanout.on_start(Job(prompt="p", workdir="."))
+    await fanout.on_line()
     await fanout.on_event(Event(kind=EventKind.AI, at=datetime.now(UTC)))
     await fanout.on_end(JobEnd(tokens=Tokens(), cost_usd=0, duration_sec=0, stats=JobStats()))
-    assert log == ["a start", "b start", "a ai", "b ai", "a end", "b end"]
+    assert log == ["a start", "b start", "a line", "b line", "a ai", "b ai", "a end", "b end"]
 
 
 async def test_the_base_callbacks_ignore_everything() -> None:
     await Callback().on_event(Event(kind=EventKind.AI, at=datetime.now(UTC)))
     callback = JobCallback()
     await callback.on_start(Job(prompt="p", workdir="."))
+    await callback.on_line()
     await callback.on_event(Event(kind=EventKind.AI, at=datetime.now(UTC)))
     await callback.on_end(JobEnd(tokens=Tokens(), cost_usd=0, duration_sec=0, stats=JobStats()))
 

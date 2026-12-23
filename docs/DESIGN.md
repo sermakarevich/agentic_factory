@@ -9,12 +9,12 @@ that drives coder CLIs, the abstractions below, and the artifacts.
 | # | Name | Meaning | Temporal shape |
 |---|------|---------|----------------|
 | 0 | **step** | one request to a model outside a coder: the **llm step** sends one prompt (no tools, no session) and gets text or a JSON object back over the coder CLIs' subscriptions; the **judge step** asks typed questions over a state and gets probabilities back (needs an API key) | short activity |
-| 1 | **job** | one headless harness run (`claude -p`, `codex`, `opencode`); cheap tokens via subscription | long activity with heartbeats |
+| 1 | **job** | one headless harness run (`claude -p`, `codex`, `opencode`, `agy`); cheap tokens via subscription | long activity with heartbeats |
 | 2 | **workflow** | jobs and steps composed: a job, a step that shapes its output, another job; Python around them (worktree, bead status); static or dynamic fan-out | workflow made of activities |
 | 4 | **watcher** | monitors a state (beads, X) and starts workflows | long-running workflow with a timer loop; deterministic run ids |
 | 5 | **schedule** | starts a workflow on cron | Temporal Schedule |
 | 6 | **manual trigger** | starts a workflow from the CLI | CLI over the Temporal client |
-| 7 | **hil** | human in the loop: escalate and ask (`ask_human`) | blocking tool + heartbeats inside a job; signal at workflow level |
+| 7 | **hil** | human in the loop: escalate and ask (`ask_human ask` CLI) | blocking CLI call + stderr heartbeats inside a job; signal at workflow level |
 | 8 | **artifacts** | deliverables plus a report explaining the work | activity return value + artifact store |
 
 Vocabulary rules:
@@ -57,7 +57,7 @@ watcher, or by a schedule.
 
 Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with calls) and `job/` (contract, coders, and the loop that runs one). Engine-agnostic.
 
-- `Job` — what to run: provider (the harness: claude, opencode, codex), model, `name` (what the job is
+- `Job` — what to run: provider (the harness: claude, opencode, codex, agy), model, `name` (what the job is
   for, in a word or two; labels its activities in the UI and its failure), prompt, workdir, tools,
   timeout_sec, stall_sec, context_limit_tokens, `session_id` (session of an earlier try)
   and `session_tokens` (its last known context size).
@@ -84,8 +84,8 @@ Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with call
   the command line, `parse_line(text)` turns one stdout line into events and
   raises a failure when the coder cannot continue, `end_of_stream()` is called once
   stdout closes and returns whatever the stream left unsaid (default
-  nothing), `compact_command(session_id)` asks the coder to summarize the
-  session and `compacts_while_running` says whether that may happen beside a
+  nothing), `compact_command(session_id, model)` asks the coder to summarize the
+  session, `environment()` names variables the coder needs on top of ours, and `compacts_while_running` says whether that may happen beside a
   live run. `new_session_command(workdir)` creates an empty session and
   `parse_session(stdout)` reads its id; an empty command means the coder
   takes an id we choose. All sync: pure translation, no process is started
@@ -94,7 +94,8 @@ Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with call
   shared by steps and jobs. `JobCallback` (`job/callback.py`) adds the job's
   lifecycle: `on_start(job)` once the session is known and before the coder
   starts, `on_end(JobEnd)` once, on a result, a `JobFailed` and a
-  cancellation alike. `JobEnd` carries the result or the failure text
+  cancellation alike, and `on_line()` for every line the coder writes, also
+  one that makes no event yet. `JobEnd` carries the result or the failure text
   (`Kind: message`, or `cancelled`) and what the ledger counted so far:
   tokens, cost, duration, stats. The runner fans out to a heartbeat, a log
   and a journal callback; the engine does not know who listens.
@@ -110,6 +111,9 @@ Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with call
   every event to the callback, kills the process on stall, timeout,
   context over limit, a harness failure or cancellation. Exit without a
   `finished` event or with a non-zero code is `CoderCrashed`.
+  A kill is a request first (SIGTERM, `job.stop_wait_sec` to comply), then
+  SIGKILL to the process group: agy starts shell commands in a group of
+  their own, which only agy itself can stop.
 
 Coder quirks learned from smoke runs (opencode v2.0.12):
 - `opencode run` needs `--standalone`, else the last `step_finish` line
@@ -156,7 +160,14 @@ within that try. A compaction request waits for its turn to complete.
 
 Workflow jobs use a session-bound `factory.submit` MCP tool to send their
 report and structured output to the same validator used by
-`af output submit`. The shell runs with the workspace-write sandbox.
+`af output submit`. The shell runs with the workspace-write sandbox,
+whose policy (`_sandbox_policy()` in the bridge) also carries
+`writableRoots` with the ask_human store directory (`ASK_HUMAN_DB`'s
+parent, else `ASK_HUMAN_HOME`, else `~/.ask_human`): executing an
+external CLI needs no root, but writing its store outside the workspace
+does, so `ask_human ask` works from the sandboxed shell too (verified
+live with a Codex job asking via Telegram). Trade-off: the shell can
+also write that directory directly.
 Codex jobs reject an explicit `--tools` list.
 
 To enable Codex, install and authenticate Codex for the worker account.
@@ -177,11 +188,37 @@ workdir. Pass `--model` to select a model, or set
 `AF_HARNESS__CODEX__DEFAULT_MODEL` for a factory-wide choice. With neither,
 Codex uses its configured model.
 
+### agy
+
+`agy` (Antigravity CLI) runs Google's Gemini models on the owner's
+subscription; the default is `gemini-4-neon-high`. Measured on 1.6.2:
+
+- Every run gets `--no-server`. By default agy hands the work to one shared
+  background server, which also serves the owner's own windows and does not
+  have the job's environment (the submit command needs it).
+- agy names its conversations itself. Started with a closed input it opens
+  one, prints its id and exits in about 3 s without calling a model; that is
+  `new_session_command`. Tries then use `--conversation <id>`.
+- `result.usage` counts the whole conversation, earlier tries too, so the
+  harness sums the steps of its own run. A helper agent's tokens are not in
+  the stream and so not in the totals. No cost is reported.
+- Without `--model` a resumed conversation uses the default model of the
+  owner's settings, which can be another company's with its own quota. So
+  `compact_command` takes the job's model.
+- A model turn is reported before its tool calls, so the harness holds the
+  turn back until its calls have ended. A long shell command goes to the
+  background: the turn goes on and the command's result comes later.
+- There is no tool allow-list flag: a job with `--tools` is refused, as for
+  Codex.
+- A quota error becomes `RateLimited` when it says when the limit lifts,
+  else `ProviderError`. No real one has been seen yet; the wording is taken
+  from other versions.
+
 ## Continuation
 
 The session is chosen before the first try, so every try starts the coder
-the same way: `--session <id>` (opencode), the session flags of claude, or
-`thread/resume` (Codex).
+the same way: `--session <id>` (opencode), the session flags of claude,
+`thread/resume` (Codex) or `--conversation <id>` (agy).
 Nothing on our side decides between "resume" and "start over"; the coder's
 session holds whatever the earlier try did, possibly nothing.
 
@@ -319,7 +356,9 @@ roles share (`runner.py`, `coders.py`, `other_coders.py`, `client.py`, `identity
   child, asked for an output of that schema; the output is in
   `outcome.output`, and a child's failure is raised again with its own type
   (`JobFailed`, `StructuredOutputNotStated`): nothing downstream can run on
-  made-up values. The caller owns the model and validates the dict with
+  made-up values. The error carries the job's outcome (`outcome_of(error)`),
+  so a caller that goes on without the job keeps its report, session id and
+  spend. The caller owns the model and validates the dict with
   it. So each job has its own row in the UI and its own attributes, instead
   of overwriting the parent's job after job. See "Nesting workflows".
 - `DistillWorkflow` (`workflows/distill/workflow.py`, type name `distill`) —
@@ -437,6 +476,10 @@ it compacts:
   `--autocompact <compact_at_tokens>` (claude accepts 100k to 1M) and claude
   compacts by itself. `compact_command` is `claude -p /compact --resume <id>`,
   a run of its own (~12 s), used before a resume only.
+- agy: compacts by itself at `AGY_CLI_AUTO_COMPACT_OVERRIDE`, which
+  `environment` sets to `compact_at_tokens`; the stream shows it as a
+  `checkpoint`, a `compaction` event here. `compact_command` is
+  `agy --conversation <id> -p /compact` with the job's model.
 - On a resume, the engine compacts first when the session's last known
   context (`Job.session_tokens`, from the heartbeat) is at or above the
   threshold. A small session resumes at no extra cost.
@@ -960,18 +1003,22 @@ The application half lives in `app/decision_tree`, plain Python with no
 Temporal: `contract.py` (the request, wording, tree, finding, merged item,
 votes and outcome), `forest.py` (the trees and the state the workflow
 grows), `merge.py` (check and repair the grouping), `count.py` (counts per
-item, model and wording, and the rare rule), `decide.py` (the votes),
+item, model and wording, and the rare rule), `decide.py` (which votes count
+and what they decide),
 `report.py` (`result.json` and `report.md`), `worker.py` (each worker's
-record as files under `workers/`), `prompts/` and `settings/`
+record as files under `workers/`), `folder.py` (opens a run's output
+folder), `prompts/` and `settings/`
 (`[decision_tree]`, `[rephraser]`, `[merger]`, `[tree]`, `[checker]`).
 
 The runner half lives in `runners/temporal_agentic_factory/workflows/decision_tree/`:
-`activities.py` (`save_worker`, `save_answers`, `save_report`) and `workflow.py`
+`activities.py` (`open_folder`, `save_worker`, `save_answers`, `save_report`) and `workflow.py`
 (`DecisionTreeWorkflow`, type name `decision_tree`); the command is
 `cli/decision_tree.py`. Child jobs are named `tree/<model>/w1/e1` and
 `check/<model>`.
 
 ```
+open the output folder (refused when it already holds a run or cannot be
+    written to, before any model is paid)
 rephrase (llm step: wordings 2..N; wording 1 is always the author's own
     text, so variations = 3 asks for 2 rewrites and variations = 1 makes
     no call)
@@ -979,15 +1026,17 @@ trees (one coder job per tree, model x wording x execution, all submitted
     at once and limited by the provider's coder queue; each runs in workdir,
     read-only by instruction, and states its items as structured output; a
     failed tree is recorded, not fatal, and no answers at all is NoAnswers;
+    a tree whose own verdict is `failed` is a failed tree, a `partial` one
+    counts and is noted;
     the answers are saved to answers.json before anything else)
 merge and count (llm step groups finding ids only; code checks that every
     id is in exactly one group, asks again with the problems, and after the
-    last attempt repairs the grouping itself and records it; code counts
+    last attempt repairs the best grouping itself and records it; code counts
     distinct trees per item, per model and per wording)
 check (one coder job per model checks ALL rare items in workdir, says why
-    each was rare and votes keep or drop; more keeps: kept, more drops:
-    dropped, equal or no votes: disputed, for the human; other items are
-    common)
+    each was rare and votes keep or drop; more than half of the checkers
+    asked say keep: kept, more than half say drop: dropped, anything else:
+    disputed, for the human; other items are common)
 report (result.json with everything, and report.md for a human)
 ```
 
@@ -995,7 +1044,8 @@ Rules:
 - Trees never see each other's answers; independent answers and different
   models keep diversity that talking agents lose (the KB's
   `DiversityCollapseMultiAgentLLM` paper says the same from the other
-  side). The output folder may not be inside `workdir`.
+  side). The output folder may not be inside `workdir`, nor `workdir`
+  inside it.
 - The merger only groups finding ids; code checks the grouping and counts.
   A grouping with a missing id, a repeated id or an unknown id is asked
   again with the problems; after the last attempt code repairs it and the
@@ -1004,9 +1054,18 @@ Rules:
   of 6 for one model and 0 of 6 for the other, so one total would hide which
   model found it.
 - An item is rare when at most `rare_share` (0.34) of the answered trees
-  returned it, or when only one model did while two or more models answered.
+  returned it, or when only one model (or only one wording) did while two or
+  more answered.
   Rare items are checked, never dropped by count, and nothing is deleted:
   dropped items stay in the report with the reasons.
+- A vote is not counted when it makes no sense: keep with a reason to drop,
+  drop as `easy_to_miss`, or drop as a `duplicate` that does not name a
+  common item or a rare item listed earlier. So of two copies of one finding
+  only the later can go as the duplicate. The report shows such votes, and
+  the rare items a checker was silent on.
+- What went wrong without stopping the run (a failed rephrasing, a repaired
+  grouping, a half-done tree, a record that was not saved) is under `Notes`
+  in the report.
 - Wording 1 is always the author's own text; `variations = 1` makes no
   rephrase call.
 
@@ -1023,8 +1082,9 @@ workflow id. It writes
 `report.md` (for a human) to the output folder, default
 `~/.agentic_factory/decision_tree/<workflow id>`, and every worker of the
 run (the rephraser, each tree, each merge attempt, each checker) also
-leaves `workers/<name>.json` (its full record: exact prompt, output as
-submitted, its own report, session id, failure, duration and spend) and the
+leaves `workers/<name>.json` (its full record: its prompt, to which af adds
+the submission instructions, output as submitted, its own report, session
+id, failure, duration and spend) and the
 same name `.md` for a human there, each saved as soon as that worker ends,
 failed or not, so a run that breaks or is cancelled later keeps them. A model is
 `[provider:]model`, e.g. `claude:haiku,opencode-go/muse-ember-1.1`. The

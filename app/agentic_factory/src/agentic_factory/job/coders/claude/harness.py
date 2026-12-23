@@ -64,7 +64,7 @@ class ClaudeHarness(Harness):
             return tools
         return [*tools, f"Bash({command}:*)"]
 
-    def compact_command(self, session_id: str) -> list[str]:
+    def compact_command(self, session_id: str, model: str) -> list[str]:
         """A run of its own that only compacts; ~12 s. Used before a resume, as
         `--autocompact` covers the running session."""
         return ["claude", "-p", "/compact", "--resume", session_id, "--output-format", "json"]

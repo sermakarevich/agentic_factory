@@ -4,10 +4,11 @@
 #   - a .env file in the repo root, read on start.
 
 [job]
-provider = "opencode"         # the harness that runs it: claude | opencode | codex
+provider = "opencode"         # the harness that runs it: claude | opencode | codex | agy
 timeout_sec = 3600
 stall_sec = 600               # no output for this long = kill
 exit_wait_sec = 30            # how long a coder may take to exit after its output closed, or after a kill
+stop_wait_sec = 5             # how long a coder gets to stop its own child processes before it is killed
 usage_wait_sec = 60           # how long reading a try's usage back from the coder may take, when its stream lost the totals
 compact_at_tokens = 150000     # the coder is asked to compact its context at this size; not a job option
 context_limit_tokens = 200000  # kill and retry above this; the backstop when compaction did not happen
@@ -24,6 +25,9 @@ autocompact_min_tokens = 100000  # the least claude accepts for --autocompact (1
 
 [harness.codex]
 default_model = ""  # empty uses the Codex worker's configured model
+
+[harness.agy]
+default_model = "gemini-4-neon-high"
 
 [step.judge]
 provider = "typesafe"         # which judge answers: typesafe

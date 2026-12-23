@@ -24,7 +24,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Options left out are not passed on, so `Job` keeps the defaults of settings.toml."""
     p = argparse.ArgumentParser(description="Run one llm job and watch its events.")
     p.add_argument("prompt")
-    p.add_argument("--provider", help="claude | opencode | codex. Default: settings.")
+    p.add_argument("--provider", help="claude | opencode | codex | agy. Default: settings.")
     p.add_argument("--model", help="Default: the harness's default model.")
     p.add_argument("--workdir", default=".", help="Directory the coder works in.")
     p.add_argument("--session", dest="session_id", help="Session id of an earlier try to continue.")

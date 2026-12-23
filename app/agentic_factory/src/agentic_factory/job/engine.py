@@ -138,9 +138,15 @@ async def _stderr_within_limit(stderr_task: asyncio.Task[str]) -> str:
 
 
 async def _start_coder(job: Job, harness: Harness) -> Process:
-    """The coder process, in the workdir, with the job's prompt."""
+    """The coder process, in the workdir, with the job's prompt and the
+    variables the coder needs on top of ours (`Harness.environment`)."""
     argv = harness.command(job)
-    return await start_process(argv, job.workdir, limit=settings.job.line_limit_bytes)
+    return await start_process(
+        argv,
+        job.workdir,
+        extra_env=harness.environment(),
+        limit=settings.job.line_limit_bytes,
+    )
 
 
 def _raise_unless_finished(exit_code: int, stderr: str, ledger: Ledger) -> None:
@@ -165,6 +171,8 @@ async def _read_events(
     watch = ContextWatch(job, harness, callback)
     while True:
         data = await _read_line_within_limits(proc, job, deadline)
+        if data:
+            await callback.on_line()
         for event in _events_of(data, harness):
             await callback.on_event(event)
             ledger.add(event)

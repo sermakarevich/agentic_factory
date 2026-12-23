@@ -132,11 +132,12 @@ def test_new_id_cuts_a_long_name_to_the_slug_length() -> None:
     assert len(slug) <= settings.cli.slug_chars and not slug.endswith("-")
 
 
-def test_run_refuses_a_provider_with_no_settings_table() -> None:
+def test_run_refuses_a_provider_with_no_settings_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(settings.providers, "codex", raising=False)
     result = CliRunner().invoke(app, ["run", "job", "hi", "--provider", "codex", "--detach"])
     assert result.exit_code == 1
     assert "provider 'codex' has no [providers.codex] table" in result.output
-    assert "configured: claude, opencode" in result.output
+    assert "configured: agy, claude, opencode" in result.output
 
 
 def test_codex_refuses_an_explicit_tool_allow_list(monkeypatch: pytest.MonkeyPatch) -> None:

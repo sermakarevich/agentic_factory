@@ -1,4 +1,5 @@
 from factory_settings.table import Table
+from pydantic import Field
 
 
 class DecisionTreeSettings(Table):
@@ -9,7 +10,7 @@ class DecisionTreeSettings(Table):
     max_trees: int
     rare_share: float
     output_root: str
-    merge_attempts: int
+    merge_attempts: int = Field(ge=1)
 
 
 class LlmSettings(Table):

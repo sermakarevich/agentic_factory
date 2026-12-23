@@ -10,7 +10,7 @@ class Job(BaseModel):
 
     provider: str = Field(
         default_factory=lambda: settings.job.provider,
-        description="Which harness runs it: claude | opencode | codex.",
+        description="Which harness runs it: claude | opencode | codex | agy.",
     )
     model: str = Field(default="", description="Empty = the harness's default model.")
     name: str = Field(

@@ -129,7 +129,7 @@ def test_a_dollar_in_the_task_survives_verbatim(prompt: str) -> None:
 def test_the_rephraser_gets_the_task_and_the_count() -> None:
     text = rephrase_prompt(_request())
 
-    assert "in 2 other wordings" in text
+    assert "Make 2 light rewrites" in text
     assert "Find the bugs in auth.py" in text
     assert "Never answer" in text
     assert "names, paths, numbers" in text
@@ -173,8 +173,14 @@ def test_the_checker_gets_the_rare_items_and_never_a_model_name() -> None:
     assert "returned by 1 of 4 trees" in text
     assert "a session token in the log" in text
     assert "auth.py:42" in text
-    assert "- Crash on login" in text
+    assert "- [I01] Crash on login (auth.py:10)" in text
     assert "easy_to_miss" in text and "out_of_scope" in text and "duplicate" in text
+    assert "State `votes`, one per rare item:" in text
+    assert "only with `why` `easy_to_miss`" in text
+    assert "one of the other four" in text
+    assert "item listed above this one" in text
+    assert "never call the first a duplicate of the second" in text
+    assert "`duplicate_of`" in text
     assert "Being rare is not evidence against an item" in text
     assert "change no\nfile" in text
     assert "leave nothing" in text and "`-B`" in text
@@ -182,6 +188,52 @@ def test_the_checker_gets_the_rare_items_and_never_a_model_name() -> None:
     assert "alpha" not in text
     assert "beta" not in text
     assert "by_model" not in text
+
+
+def test_a_common_item_without_where_has_no_brackets() -> None:
+    forest = _forest()
+    forest.items[0].where = ""
+
+    text = check_prompt(forest)
+
+    assert "- [I01] Crash on login\n" in text
+
+
+def test_a_rare_item_shows_every_differing_version_and_no_model() -> None:
+    forest = _forest()
+    tree = forest.findings[0].tree
+    forest.findings = [
+        *forest.findings,
+        Finding(
+            id="f5",
+            tree=tree,
+            item=Item(
+                title="Rare leak", detail="token seen in the hallway log", where="auth.py:99"
+            ),
+        ),
+        Finding(
+            id="f6",
+            tree=tree,
+            item=Item(
+                title="Rare leak", detail="token seen in the hallway log", where="auth.py:99"
+            ),
+        ),
+        Finding(
+            id="f7",
+            tree=tree,
+            item=Item(title="Rare leak", detail="a session token in the log", where="auth.py:42"),
+        ),
+    ]
+    forest.items[1].members = ["f4", "f5", "f6", "f7"]
+
+    text = check_prompt(forest)
+
+    assert "also reported as:" in text
+    # f5's version, once (f6 says the same), and f7's version is the item's
+    # own, so it is not repeated
+    assert text.count("auth.py:99 | token seen in the hallway log") == 1
+    assert "token seen in the hallway log" in text
+    assert "alpha" not in text and "beta" not in text
 
 
 def test_findings_are_named_in_the_prompt_forest() -> None:
