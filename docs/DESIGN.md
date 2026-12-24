@@ -1033,10 +1033,12 @@ merge and count (llm step groups finding ids only; code checks that every
     id is in exactly one group, asks again with the problems, and after the
     last attempt repairs the best grouping itself and records it; code counts
     distinct trees per item, per model and per wording)
-check (one coder job per model checks ALL rare items in workdir, says why
-    each was rare and votes keep or drop; more than half of the checkers
-    asked say keep: kept, more than half say drop: dropped, anything else:
-    disputed, for the human; other items are common)
+check (one or more parallel coder jobs per model — split into batches of at
+    most `[checker] max_items` rare items, each batch seeing common and
+    earlier rare items as one-line duplicate context — checks rare items in
+    workdir, says why each was rare and votes keep or drop; more than half of
+    the checkers asked say keep: kept, more than half say drop: dropped,
+    anything else: disputed, for the human; other items are common)
 report (result.json with everything, and report.md for a human)
 ```
 

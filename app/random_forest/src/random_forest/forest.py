@@ -2,6 +2,7 @@
 and the state the workflow grows as the trees, the merger and the checkers
 finish."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -43,6 +44,14 @@ def wordings_of(request: RandomForestRequest, rewrites: list[str]) -> list[str]:
         wordings.append(cleaned[index % len(cleaned)] if cleaned else request.prompt)
         index += 1
     return wordings
+
+
+def rare_batches(rare_items: Sequence[MergedItem], max_items: int) -> list[list[MergedItem]]:
+    """The rare items split in order into batches of at most `max_items`;
+    empty when there are no rare items."""
+    if max_items < 1:
+        raise ValueError(f"max_items must be at least 1, got {max_items}")
+    return [list(rare_items[i : i + max_items]) for i in range(0, len(rare_items), max_items)]
 
 
 def _cleaned_rewrites(request: RandomForestRequest, rewrites: list[str]) -> list[str]:

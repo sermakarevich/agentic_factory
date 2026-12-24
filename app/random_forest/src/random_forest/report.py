@@ -265,9 +265,12 @@ def _checkers_section(forest: Forest) -> str:
 
 
 def _checker_status(checker: Checker) -> str:
-    """One checker's status: its failure, else `ok`, naming the rare items
-    it did not vote on when it missed some."""
+    """One checker's status: its failure (plus any missing items on partial
+    batch failure), else `ok`, naming the rare items it did not vote on when
+    it missed some."""
     if checker.failure:
+        if checker.missing:
+            return f"{checker.failure}; no vote on {', '.join(checker.missing)}"
         return checker.failure
     if checker.missing:
         return f"ok; no vote on {', '.join(checker.missing)}"

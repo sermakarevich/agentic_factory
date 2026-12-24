@@ -229,6 +229,27 @@ def test_a_common_item_without_where_has_no_brackets() -> None:
     assert "- [I01] Crash on login\n" in text
 
 
+def test_a_checker_batch_includes_earlier_rare_items_only_as_context() -> None:
+    forest = _forest()
+    second_rare = forest.items[1].model_copy(
+        update={
+            "id": "I03",
+            "title": "Second rare",
+            "detail": "second rare detail",
+            "members": [],
+        }
+    )
+    forest.items.append(second_rare)
+
+    text = check_prompt(forest, rare_items=[second_rare], earlier_rare_items=[forest.items[1]])
+
+    assert "[I03] Second rare" in text
+    assert "second rare detail" in text
+    # earlier rare item appears as a one-line duplicate target, not a full rare block
+    assert "- [I02] Rare leak (auth.py:42)" in text
+    assert "a session token in the log" not in text
+
+
 def test_a_rare_item_shows_every_differing_version_and_no_model() -> None:
     forest = _forest()
     tree = forest.findings[0].tree

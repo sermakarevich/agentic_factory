@@ -2,6 +2,8 @@
 wordings it is asked in (the author's first, rewrites cycled to fill), and
 the run state with its counts and outcome."""
 
+import pytest
+
 from random_forest.contract import (
     Answer,
     Checker,
@@ -14,7 +16,7 @@ from random_forest.contract import (
     Tree,
     model_of,
 )
-from random_forest.forest import Forest, trees_of, wordings_of
+from random_forest.forest import Forest, rare_batches, trees_of, wordings_of
 
 
 def _request(**overrides: object) -> RandomForestRequest:
@@ -158,3 +160,16 @@ def test_the_outcome_carries_the_run() -> None:
         Decision.dropped: 1,
     }
     assert outcome.spend == Spend(jobs=1)
+
+
+def test_rare_batches_splits_in_order_and_refuses_non_positive_limit() -> None:
+    items = [_item(f"I0{n}", rare=True) for n in range(1, 6)]
+
+    assert [[item.id for item in batch] for batch in rare_batches(items, 2)] == [
+        ["I01", "I02"],
+        ["I03", "I04"],
+        ["I05"],
+    ]
+    assert rare_batches([], 2) == []
+    with pytest.raises(ValueError, match="max_items"):
+        rare_batches(items, 0)

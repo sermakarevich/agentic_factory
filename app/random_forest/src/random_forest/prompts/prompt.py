@@ -35,15 +35,22 @@ def merge_prompt(forest: Forest, problems: Sequence[str]) -> str:
     )
 
 
-def check_prompt(forest: Forest) -> str:
-    """One checker's prompt: the task, the rare items with their counts (never
-    which model returned them), and the common items for context."""
+def check_prompt(
+    forest: Forest,
+    rare_items: Sequence[MergedItem] | None = None,
+    earlier_rare_items: Sequence[MergedItem] = (),
+) -> str:
+    """One checker's prompt: the task, the rare items in this batch with
+    their counts (never which model returned them), and the common items
+    plus any earlier batches' rare items for duplicate context."""
+    target = forest.rare_items if rare_items is None else list(rare_items)
+    context = [*forest.common_items, *earlier_rare_items]
     return _rendered(
         "check",
         {
             "task": forest.request.prompt,
-            "rare_items": _rare_items(forest),
-            "common_items": _common_items(forest),
+            "rare_items": _rare_items(target, forest),
+            "common_items": _context_items(context),
         },
     )
 
@@ -59,10 +66,10 @@ def _findings(forest: Forest) -> str:
     return "\n".join(lines) or "(none)"
 
 
-def _rare_items(forest: Forest) -> str:
+def _rare_items(items: Sequence[MergedItem], forest: Forest) -> str:
     """The rare items for a checker: id, title, where it is, its detail and
     how many of the answered trees returned it; `(none)` when there are none."""
-    blocks = [_rare_item(item, forest) for item in forest.rare_items]
+    blocks = [_rare_item(item, forest) for item in items]
     return "\n\n".join(blocks) or "(none)"
 
 
@@ -100,10 +107,10 @@ def _also_reported(item: MergedItem, forest: Forest) -> str:
     return "\n".join(lines)
 
 
-def _common_items(forest: Forest) -> str:
-    """The common items for a checker judging duplicates, one line each as
-    `- [I03] title (where)`; `(none)` when there are none."""
-    lines = [_common_item(item) for item in forest.common_items]
+def _context_items(items: Sequence[MergedItem]) -> str:
+    """The common and earlier rare items for a checker judging duplicates,
+    one line each as `- [I03] title (where)`; `(none)` when there are none."""
+    lines = [_common_item(item) for item in items]
     return "\n".join(lines) or "(none)"
 
 

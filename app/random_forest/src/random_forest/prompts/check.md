@@ -10,7 +10,7 @@ The rare items, with how many trees returned each one:
 
 $rare_items
 
-The common items, for context:
+The common and earlier rare items, for context:
 
 $common_items
 

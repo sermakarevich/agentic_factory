@@ -4,6 +4,7 @@ merge checks, counts, votes and reports are the `random_forest` app's;
 this module orders them on Temporal, one small function per stage."""
 
 import asyncio
+from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,18 +18,20 @@ with workflow.unsafe.imports_passed_through():
         Checker,
         Grouping,
         Items,
+        MergedItem,
         Model,
         RandomForestOutcome,
         RandomForestRequest,
         Spend,
         Tree,
+        Vote,
         Votes,
         Wordings,
         WorkerRecord,
     )
     from random_forest.count import merged
     from random_forest.decide import decided, missing_votes
-    from random_forest.forest import Forest, trees_of, wordings_of
+    from random_forest.forest import Forest, rare_batches, trees_of, wordings_of
     from random_forest.merge import findings_of, grouping_problems
     from random_forest.merge import repaired as repaired_grouping
     from random_forest.prompts.prompt import (
@@ -336,20 +339,43 @@ async def grouped(forest: Forest) -> Forest:
 
 
 async def checked(forest: Forest) -> Forest:
-    """Every rare item checked by one job per model, each saying why it
-    was rare and voting keep or drop; a checker that failed casts no
-    vote. Skipped when no item is rare."""
+    """Every rare item checked by each model in batches of at most
+    `[checker] max_items`, each saying why it was rare and voting keep or
+    drop; a checker batch that failed casts no vote for its items. Skipped
+    when no item is rare."""
     if not forest.rare_items:
         log("no rare items to check")
         return forest
-    log(f"checking {len(forest.rare_items)} rare items")
-    results = await asyncio.gather(
-        *(checker_checked(forest, model) for model in forest.request.models)
+    batches = rare_batches(forest.rare_items, rf_settings.checker.max_items)
+    total_jobs = len(forest.request.models) * len(batches)
+    ended: list[str] = []
+
+    async def one(
+        model: Model,
+        batch: list[MergedItem],
+        earlier: list[MergedItem],
+        batch_index: int,
+    ) -> tuple[int, Checker, Votes | None]:
+        result = await checker_batch_checked(
+            forest, model, batch, earlier, batch_index, len(batches)
+        )
+        ended.append(f"{model.label}/b{batch_index}")
+        log(f"checkers: {len(ended)} of {total_jobs} in")
+        return batch_index, *result
+
+    log(f"checking {len(forest.rare_items)} rare items ({len(batches)} batch(es) per model)")
+    batch_results = await asyncio.gather(
+        *(
+            one(model, batch, earlier, batch_index)
+            for model in forest.request.models
+            for batch_index, (batch, earlier) in enumerate(_batches_with_earlier(batches), start=1)
+        )
     )
-    forest.checkers = [checker for checker, _ in results]
+    per_model = _merged_checkers(forest.request.models, batch_results, len(batches))
+    forest.checkers = [checker for checker, _ in per_model]
     votes = {
         model.label: checker_votes
-        for model, (_, checker_votes) in zip(forest.request.models, results, strict=True)
+        for model, (_, checker_votes) in zip(forest.request.models, per_model, strict=True)
         if checker_votes is not None
     }
     forest.items = decided(forest.items, votes, asked=len(forest.request.models))
@@ -357,11 +383,31 @@ async def checked(forest: Forest) -> Forest:
     return forest
 
 
-async def checker_checked(forest: Forest, model: Model) -> tuple[Checker, Votes | None]:
-    """One model's check of every rare item: its votes, or its failure
-    recorded with no vote and every rare item missing. A cancellation is
-    raised as it is."""
-    job = checker_job(model, forest)
+def _batches_with_earlier(
+    batches: list[list[MergedItem]],
+) -> list[tuple[list[MergedItem], list[MergedItem]]]:
+    """Each batch paired with all rare items from earlier batches, for
+    duplicate-target context."""
+    earlier: list[MergedItem] = []
+    paired: list[tuple[list[MergedItem], list[MergedItem]]] = []
+    for batch in batches:
+        paired.append((batch, list(earlier)))
+        earlier.extend(batch)
+    return paired
+
+
+async def checker_batch_checked(
+    forest: Forest,
+    model: Model,
+    batch: list[MergedItem],
+    earlier: list[MergedItem],
+    batch_index: int,
+    total_batches: int,
+) -> tuple[Checker, Votes | None]:
+    """One checker batch for one model: its votes for the batch's items, or
+    its failure recorded with no vote and every item in the batch missing. A
+    cancellation is raised as it is."""
+    job = checker_job(model, forest, batch, earlier, batch_index, total_batches)
     stated, outcome, failure = await job_output_or_failure(forest, job, Votes)
     spend = _spend_or_unknown(outcome)
     if stated is None:
@@ -369,28 +415,75 @@ async def checker_checked(forest: Forest, model: Model) -> tuple[Checker, Votes 
             Checker(
                 model=model.label,
                 failure=failure,
-                missing=[item.id for item in forest.rare_items],
+                missing=[item.id for item in batch],
                 spend=spend,
             ),
             None,
         )
+    batch_ids = {item.id for item in batch}
+    scoped = Votes(votes=[vote for vote in stated.votes if vote.item in batch_ids])
     return (
         Checker(
             model=model.label,
-            missing=missing_votes(forest.items, stated),
+            missing=missing_votes(batch, scoped),
             spend=spend,
         ),
-        stated,
+        scoped,
     )
 
 
-def checker_job(model: Model, forest: Forest) -> Job:
-    """One model's checker job: every rare item in the workdir, on its
-    model with the `[checker]` limits, named `check/<label>`."""
+def _merged_checkers(
+    models: list[Model],
+    batch_results: list[tuple[int, Checker, Votes | None]],
+    total_batches: int,
+) -> list[tuple[Checker, Votes | None]]:
+    """Combine each model's batch outcomes into one Checker and one Votes
+    object (None only when every batch for that model failed)."""
+    per_model: list[tuple[Checker, Votes | None]] = []
+    for model_index, model in enumerate(models):
+        start = model_index * total_batches
+        group = batch_results[start : start + total_batches]
+        failures: list[str] = []
+        missing: list[str] = []
+        votes: list[Vote] = []
+        any_ok = False
+        spend = Spend()
+        for batch_index, checker, batch_votes in group:
+            spend = spend + checker.spend
+            missing.extend(checker.missing)
+            if checker.failure:
+                failures.append(
+                    checker.failure if total_batches == 1 else f"b{batch_index}: {checker.failure}"
+                )
+            if batch_votes is not None:
+                any_ok = True
+                votes.extend(batch_votes.votes)
+        merged_checker = Checker(
+            model=model.label,
+            failure="; ".join(failures),
+            missing=missing,
+            spend=spend,
+        )
+        per_model.append((merged_checker, Votes(votes=votes) if any_ok else None))
+    return per_model
+
+
+def checker_job(
+    model: Model,
+    forest: Forest,
+    batch: Sequence[MergedItem] | None = None,
+    earlier: Sequence[MergedItem] = (),
+    batch_index: int = 1,
+    total_batches: int = 1,
+) -> Job:
+    """One model's checker job: one batch of rare items in the workdir, on
+    its model with the `[checker]` limits, named `check/<label>` (or
+    `check/<label>/b<n>` when split into batches)."""
     cfg = rf_settings.checker
+    name = f"check/{model.label}" if total_batches == 1 else f"check/{model.label}/b{batch_index}"
     return Job(
-        name=f"check/{model.label}",
-        prompt=check_prompt(forest),
+        name=name,
+        prompt=check_prompt(forest, batch, earlier),
         workdir=forest.request.workdir,
         provider=model.provider,
         model=model.name,

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 import random_forest.settings.load
 from random_forest.settings.load import settings
-from random_forest.settings.model import RandomForestSettings, Settings
+from random_forest.settings.model import CheckerSettings, RandomForestSettings, Settings
 
 FOLDER = Path(random_forest.settings.load.__file__).parent
 
@@ -51,9 +51,10 @@ def test_every_role_has_the_settings_it_needs() -> None:
         "timeout_sec": 900,
     }
     assert shipped["tree"] == {"timeout_sec": 3600, "stall_sec": 600}
-    assert shipped["checker"] == {"timeout_sec": 3600, "stall_sec": 600}
+    assert shipped["checker"] == {"timeout_sec": 3600, "stall_sec": 600, "max_items": 10}
     for role in (settings.tree, settings.checker):
         assert role.timeout_sec > role.stall_sec > 0
+    assert settings.checker.max_items >= 1
     for role in (settings.rephraser, settings.merger):
         assert role.timeout_sec > 0
 
@@ -71,6 +72,13 @@ def test_merge_attempts_below_one_is_refused() -> None:
     assert isinstance(shipped, dict)
     with pytest.raises(ValidationError):
         RandomForestSettings.model_validate({**shipped, "merge_attempts": 0})
+
+
+def test_checker_max_items_below_one_is_refused() -> None:
+    shipped = _shipped()["checker"]
+    assert isinstance(shipped, dict)
+    with pytest.raises(ValidationError):
+        CheckerSettings.model_validate({**shipped, "max_items": 0})
 
 
 def test_env_overrides_a_key(monkeypatch: pytest.MonkeyPatch) -> None:

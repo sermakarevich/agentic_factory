@@ -28,5 +28,6 @@ timeout_sec = 3600                       # one tree's own limit (one coder job a
 stall_sec = 600                          # a tree with no event for this long is killed
 
 [checker]
-timeout_sec = 3600                       # one checker's own limit (one coder job checking every rare item for one model)
+timeout_sec = 3600                       # one checker's own limit (one coder job checking rare items for one model)
 stall_sec = 600                          # a checker with no event for this long is killed
+max_items = 10                           # most rare items one checker job checks at once; more split into parallel batches

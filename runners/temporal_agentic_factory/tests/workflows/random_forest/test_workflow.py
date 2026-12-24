@@ -16,6 +16,7 @@ from random_forest.folder import open_folder as open_folder_file
 from random_forest.forest import Forest
 from random_forest.report import save_answers as save_answers_file
 from random_forest.report import save_report as save_report_file
+from random_forest.settings.load import settings as rf_settings
 from random_forest.worker import save_worker as save_worker_file
 from temporalio import activity
 from temporalio.client import WorkflowFailureError
@@ -133,7 +134,10 @@ def fake_output(name: str) -> dict[str, Any]:
         return {"items": world.tree_items.get(name, [])}
     if name.startswith("check/"):
         label = name.removeprefix("check/")
-        return {"votes": world.checker_votes.get(label, [])}
+        if label in world.checker_votes:
+            return {"votes": world.checker_votes[label]}
+        base = label.rsplit("/b", 1)[0]
+        return {"votes": world.checker_votes.get(base, [])}
     raise AssertionError(f"no fake output for {name}")
 
 
@@ -717,6 +721,67 @@ async def test_a_silent_checker_is_named_in_the_result_and_the_report(
     assert result.decisions["disputed"] == 1
     report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert "alpha: ok; no vote on I02" in report
+
+
+async def test_rare_items_split_into_parallel_checker_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rf_settings.checker, "max_items", 2)
+    common = item("Common")
+    r1, r2, r3 = item("Rare one"), item("Rare two"), item("Rare three")
+    tree_items = {
+        "tree/alpha/w1/e1": [common, r1, r2, r3],
+        "tree/beta/w1/e1": [common],
+    }
+    result = await _run(
+        tmp_path,
+        _request(tmp_path),
+        tree_items=tree_items,
+        groupings=groupings_for(
+            [
+                ("Common", ["f1", "f5"]),
+                ("Rare one", ["f2"]),
+                ("Rare two", ["f3"]),
+                ("Rare three", ["f4"]),
+            ]
+        ),
+        checker_votes={
+            "alpha/b1": [vote("I02", True), vote("I03", False)],
+            "alpha/b2": [
+                {
+                    "item": "I04",
+                    "keep": False,
+                    "why": "duplicate",
+                    "duplicate_of": "I02",
+                    "reason": "same as I02",
+                }
+            ],
+            "beta/b1": [vote("I02", True), vote("I03", False)],
+            "beta/b2": [vote("I04", False)],
+        },
+        # beta's second batch fails: its first batch still decides I02 & I03,
+        # while I04 stays disputed because only alpha voted on it
+        failed_jobs={"check/beta/b2"},
+    )
+
+    assert sorted(n for n in names() if n.startswith("check/")) == [
+        "check/alpha/b1",
+        "check/alpha/b2",
+        "check/beta/b1",
+        "check/beta/b2",
+    ]
+    # batch 2 gets batch 1's rare items in its context section
+    alpha_b2 = worker_record(tmp_path, "check-alpha-b2")
+    assert "- [I02] Rare one" in alpha_b2["prompt"]
+    assert "- [I03] Rare two" in alpha_b2["prompt"]
+    assert "[I04] Rare three" in alpha_b2["prompt"]
+    saved = result_json(tmp_path)
+    decisions = {entry["id"]: entry["decision"] for entry in saved["items"]}
+    assert decisions == {"I01": "common", "I02": "kept", "I03": "dropped", "I04": "disputed"}
+    beta = next(entry for entry in saved["checkers"] if entry["model"] == "beta")
+    assert "b2: FakeBoom: boom" in beta["failure"]
+    assert beta["missing"] == ["I04"]
+    assert result.decisions == {"common": 1, "kept": 1, "disputed": 1, "dropped": 1}
 
 
 def test_llm_spend_counts_cache_and_unknown_when_nothing_came_back() -> None:

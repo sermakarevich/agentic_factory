@@ -22,7 +22,7 @@ flowchart TD
     repair --> count["count occurrences<br/>rare = share ≤ rare_share,<br/>or only 1 model, or only 1 wording"]
     count --> rare{"any rare items?"}
     rare -->|"no"| report
-    rare -->|"yes"| check["checker job × one per model — parallel<br/>vote keep/drop (+ importance on keep) on every rare item"]
+    rare -->|"yes"| check["checker jobs × batches per model — parallel<br/>≤ max_items each · vote keep/drop (+ importance on keep)"]
     check --> decide["decide: kept if keeps > half asked<br/>dropped if drops > half, else disputed"]
     decide --> report["save_report activity<br/>result.json + report.md"]
     report --> out["return RandomForestOutcome<br/>decisions + spend"]

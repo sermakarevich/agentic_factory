@@ -24,9 +24,13 @@ class CoderSettings(Table):
     stall_sec: int
 
 
+class CheckerSettings(CoderSettings):
+    max_items: int = Field(ge=1)
+
+
 class Settings(Table):
     random_forest: RandomForestSettings
     rephraser: LlmSettings
     merger: LlmSettings
     tree: CoderSettings
-    checker: CoderSettings
+    checker: CheckerSettings
