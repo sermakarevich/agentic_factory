@@ -88,30 +88,40 @@ def _items_body(items: list[Any]) -> str:
 
 
 def _item_block(item: Any) -> str:
-    """One item: its title as a heading, its detail, and where, when it has one."""
+    """One item: its title as a heading, its detail, and its importance and
+    where, when present."""
     if not isinstance(item, dict):
         return _json_body(item)
     parts = [f"### {item.get('title') or '(untitled)'}"]
     if item.get("detail"):
         parts.append(str(item["detail"]))
+    meta = []
+    if item.get("importance"):
+        meta.append(f"- importance: {item['importance']}")
     if item.get("where"):
-        parts.append(f"- where: {item['where']}")
+        meta.append(f"- where: {item['where']}")
+    if meta:
+        parts.append("\n".join(meta))
     return "\n\n".join(parts)
 
 
 def _votes_body(votes: list[Any]) -> str:
-    """The votes as a list: the item, keep or drop, why, and the reason."""
+    """The votes as a list: the item, keep or drop, why, importance and reason."""
     lines = [_vote_line(vote) for vote in votes]
     return "\n".join(lines) if lines else "(none)"
 
 
 def _vote_line(vote: Any) -> str:
-    """One vote: its item, keep or drop, its why and its reason, as given."""
+    """One vote: its item, keep or drop, its why (and importance when kept
+    and stated) and its reason, as given."""
     if not isinstance(vote, dict):
         return f"- {_as_text(vote)}"
-    line = f"- {vote.get('item') or '(unknown item)'}: {'keep' if vote.get('keep') else 'drop'}"
-    if vote.get("why"):
-        line += f" ({vote['why']})"
+    keep = bool(vote.get("keep"))
+    line = f"- {vote.get('item') or '(unknown item)'}: {'keep' if keep else 'drop'}"
+    importance = vote.get("importance") if keep else None
+    tags = [str(part) for part in (vote.get("why"), importance) if part]
+    if tags:
+        line += f" ({', '.join(tags)})"
     if vote.get("reason"):
         line += f": {vote['reason']}"
     return line

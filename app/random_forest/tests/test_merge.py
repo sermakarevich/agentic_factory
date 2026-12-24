@@ -7,6 +7,7 @@ from random_forest.contract import (
     Finding,
     Group,
     Grouping,
+    Importance,
     Item,
     Tree,
     model_of,
@@ -21,7 +22,11 @@ def _tree(label: str, wording: int = 1, execution: int = 1) -> Tree:
 
 def _finding(finding_id: str, title: str = "A bug") -> Finding:
     """One finding on tree alpha w1 e1."""
-    return Finding(id=finding_id, tree=_tree("alpha"), item=Item(title=title, detail="d"))
+    return Finding(
+        id=finding_id,
+        tree=_tree("alpha"),
+        item=Item(title=title, detail="d", importance=Importance.important),
+    )
 
 
 FINDINGS = [_finding("f1", "First"), _finding("f2", "Second"), _finding("f3", "Third")]
@@ -31,10 +36,20 @@ def test_findings_of_names_every_answered_item_in_order() -> None:
     answers = [
         Answer(
             tree=_tree("alpha"),
-            items=[Item(title="one", detail="d1"), Item(title="two", detail="d2", where="a.py:1")],
+            items=[
+                Item(title="one", detail="d1", importance=Importance.critical),
+                Item(title="two", detail="d2", where="a.py:1", importance=Importance.minor),
+            ],
         ),
-        Answer(tree=_tree("beta"), items=[Item(title="three", detail="d3")], failure="crashed"),
-        Answer(tree=_tree("alpha", wording=2), items=[Item(title="four", detail="d4")]),
+        Answer(
+            tree=_tree("beta"),
+            items=[Item(title="three", detail="d3", importance=Importance.important)],
+            failure="crashed",
+        ),
+        Answer(
+            tree=_tree("alpha", wording=2),
+            items=[Item(title="four", detail="d4", importance=Importance.important)],
+        ),
     ]
 
     findings = findings_of(answers)

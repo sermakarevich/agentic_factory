@@ -3,7 +3,13 @@ trees it came back (overall, per model, per wording), and whether it is rare."""
 
 from collections.abc import Mapping
 
-from random_forest.contract import Answer, Finding, Group, Grouping, MergedItem
+from random_forest.contract import Answer, Finding, Group, Grouping, Importance, MergedItem
+
+_IMPORTANCE_RANK: dict[Importance, int] = {
+    Importance.minor: 1,
+    Importance.important: 2,
+    Importance.critical: 3,
+}
 
 
 def merged(
@@ -82,6 +88,7 @@ def _merged_item(
     title takes the title of the member with the longest detail."""
     by_model = _by_model(members, ok_answers)
     by_wording = _by_wording(members, ok_answers)
+    by_importance = _by_importance(members)
     trees = len({finding.tree.name for finding in members})
     longest = max(members, key=lambda finding: len(finding.item.detail))
     item = MergedItem(
@@ -94,6 +101,7 @@ def _merged_item(
         share=trees / len(ok_answers) if ok_answers else 0.0,
         by_model=by_model,
         by_wording=by_wording,
+        by_importance=by_importance,
         rare=is_rare(trees, len(ok_answers), by_model, by_wording, rare_share),
     )
     return min(first_found[finding.id] for finding in members), item
@@ -135,3 +143,20 @@ def _by_wording(members: list[Finding], ok_answers: list[Answer]) -> dict[int, i
         number: len({f.tree.name for f in members if f.tree.wording == number})
         for number in _wording_numbers(ok_answers)
     }
+
+
+def _by_importance(members: list[Finding]) -> dict[Importance, int]:
+    """Distinct trees per importance level over the members, zeros included;
+    when one tree listed the item more than once, its highest importance
+    counts."""
+    highest_by_tree: dict[str, Importance] = {}
+    for finding in members:
+        name = finding.tree.name
+        level = finding.item.importance
+        previous = highest_by_tree.get(name)
+        if previous is None or _IMPORTANCE_RANK[level] > _IMPORTANCE_RANK[previous]:
+            highest_by_tree[name] = level
+    counts = dict.fromkeys(Importance, 0)
+    for level in highest_by_tree.values():
+        counts[level] += 1
+    return counts

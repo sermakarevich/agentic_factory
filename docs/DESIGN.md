@@ -1058,11 +1058,15 @@ Rules:
   more answered.
   Rare items are checked, never dropped by count, and nothing is deleted:
   dropped items stay in the report with the reasons.
-- A vote is not counted when it makes no sense: keep with a reason to drop,
-  drop as `easy_to_miss`, or drop as a `duplicate` that does not name a
+- A vote is not counted when it makes no sense: keep without `valuable`,
+  drop as `valuable`, or drop as a `duplicate` that does not name a
   common item or a rare item listed earlier. So of two copies of one finding
   only the later can go as the duplicate. The report shows such votes, and
   the rare items a checker was silent on.
+- Each tree self-estimates every item's `importance` (`critical`,
+  `important` or `minor`), counted per distinct tree in `by_importance`
+  (highest importance wins when one tree lists the item twice); checkers
+  also estimate `importance` independently when voting `keep` on a rare item.
 - What went wrong without stopping the run (a failed rephrasing, a repaired
   grouping, a half-done tree, a record that was not saved) is under `Notes`
   in the report.

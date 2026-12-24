@@ -13,6 +13,7 @@ from random_forest.contract import (
     CheckerVote,
     Decision,
     Finding,
+    Importance,
     Item,
     MergedItem,
     RandomForestRequest,
@@ -33,12 +34,14 @@ def _tree(label: str, wording: int = 1, execution: int = 1) -> Tree:
 def _item(
     item_id: str,
     title: str,
+    *,
     trees: int,
     by_model: dict[str, int],
     rare: bool,
     decision: Decision,
     votes: list[CheckerVote] | None = None,
     where: str = "auth.py:10",
+    by_importance: dict[Importance, int] | None = None,
 ) -> MergedItem:
     """One merged item with the given counts and decision."""
     return MergedItem(
@@ -51,6 +54,8 @@ def _item(
         share=trees / 3,
         by_model=by_model,
         by_wording={1: trees},
+        by_importance=by_importance
+        or {Importance.critical: trees, Importance.important: 0, Importance.minor: 0},
         rare=rare,
         votes=votes or [],
         decision=decision,
@@ -70,12 +75,18 @@ def _forest(output_dir: str = "/out") -> Forest:
     answers = [
         Answer(
             tree=_tree("alpha", 1),
-            items=[Item(title="bad | pipe\ntitle", detail="d1")],
+            items=[Item(title="bad | pipe\ntitle", detail="d1", importance=Importance.critical)],
             spend=Spend(cost_usd=1.0, jobs=1),
         ),
-        Answer(tree=_tree("alpha", 2), items=[Item(title="two", detail="d2")], spend=Spend(jobs=1)),
         Answer(
-            tree=_tree("beta", 1), items=[Item(title="three", detail="d3")], spend=Spend(jobs=1)
+            tree=_tree("alpha", 2),
+            items=[Item(title="two", detail="d2", importance=Importance.important)],
+            spend=Spend(jobs=1),
+        ),
+        Answer(
+            tree=_tree("beta", 1),
+            items=[Item(title="three", detail="d3", importance=Importance.minor)],
+            spend=Spend(jobs=1),
         ),
         Answer(tree=_tree("beta", 2), failure="the tree crashed", spend=Spend(jobs=1, unknown=1)),
     ]
@@ -87,6 +98,7 @@ def _forest(output_dir: str = "/out") -> Forest:
             by_model={"alpha": 2, "beta": 1},
             rare=False,
             decision=Decision.common,
+            by_importance={Importance.critical: 2, Importance.important: 1, Importance.minor: 0},
         ),
         _item(
             "I02",
@@ -97,7 +109,11 @@ def _forest(output_dir: str = "/out") -> Forest:
             decision=Decision.kept,
             votes=[
                 CheckerVote(
-                    model="alpha", keep=True, why=WhyRare.easy_to_miss, reason="checked auth.py"
+                    model="alpha",
+                    keep=True,
+                    why=WhyRare.valuable,
+                    importance=Importance.critical,
+                    reason="checked auth.py",
                 ),
                 CheckerVote(
                     model="beta",
@@ -130,7 +146,7 @@ def _forest(output_dir: str = "/out") -> Forest:
                     keep=True,
                     why=WhyRare.wrong,
                     reason="looked right to me",
-                    ignored="keep is only with easy_to_miss",
+                    ignored="keep is only with valuable",
                 ),
             ],
         ),
@@ -140,7 +156,11 @@ def _forest(output_dir: str = "/out") -> Forest:
         wordings=["Find the bugs in auth.py", "List every bug in auth.py"],
         answers=answers,
         findings=[
-            Finding(id="f1", tree=_tree("alpha"), item=Item(title="bad | pipe\ntitle", detail="d1"))
+            Finding(
+                id="f1",
+                tree=_tree("alpha"),
+                item=Item(title="bad | pipe\ntitle", detail="d1", importance=Importance.critical),
+            )
         ],
         notes=["Dropped invented finding f99 from group 'A'."],
         items=items,
@@ -173,7 +193,9 @@ def test_result_json_carries_everything() -> None:
     assert payload["failed_trees"] == 1
     assert [item["id"] for item in payload["items"]] == ["I01", "I02", "I03", "I04"]
     assert payload["items"][1]["decision"] == "kept"
-    assert payload["items"][1]["votes"][0]["why"] == "easy_to_miss"
+    assert payload["items"][1]["votes"][0]["why"] == "valuable"
+    assert payload["items"][1]["votes"][0]["importance"] == "critical"
+    assert payload["items"][0]["by_importance"] == {"critical": 2, "important": 1, "minor": 0}
     assert payload["checkers"][1]["failure"] == "the checker crashed"
     # wording counts are keyed by number in Python, by string in JSON
     assert payload["items"][0]["by_wording"] == {"1": 3}
@@ -184,10 +206,10 @@ def test_the_report_opening_the_size_line_and_the_table() -> None:
 
     assert "Find the bugs in auth.py" in text
     assert "2 models x 2 wordings x 1 executions = 4 trees, 3 answered" in text
-    assert "| id | title | trees | alpha | beta | decision |" in text
+    assert "| id | title | importance | trees | alpha | beta | decision |" in text
     # the pipe and newline in the title are escaped so the table holds
-    assert "| I01 | bad \\| pipe title | 3 of 3 | 2 of 2 | 1 of 1 | common |" in text
-    assert "| I02 | kept rare | 1 of 3 | 1 of 2 | 0 of 1 | kept |" in text
+    assert "| I01 | bad \\| pipe title | 2C 1I 0M | 3 of 3 | 2 of 2 | 1 of 1 | common |" in text
+    assert "| I02 | kept rare | 1C 0I 0M | 1 of 3 | 1 of 2 | 0 of 1 | kept |" in text
 
 
 def test_the_item_sections_come_in_order_with_votes_and_counts() -> None:
@@ -203,14 +225,15 @@ def test_the_item_sections_come_in_order_with_votes_and_counts() -> None:
     assert "### I01 bad | pipe" in text
     assert "detail of I02" in text
     assert "where: auth.py:10" in text
+    assert "- importance: 2 critical, 1 important, 0 minor" in text
     assert "- trees: 1 of 3" in text
     assert "alpha 1 of 2" in text
     assert "wording 1 1 of 2" in text
-    assert "vote alpha: keep (easy_to_miss): checked auth.py" in text
+    assert "vote alpha: keep (valuable, critical): checked auth.py" in text
     assert "vote beta: drop (wrong): no such code" in text
     assert "vote beta: drop (duplicate): seen on login (duplicate of I01)" in text
     assert "vote alpha: keep (wrong): looked right to me" in text
-    assert "(not counted: keep is only with easy_to_miss)" in text
+    assert "(not counted: keep is only with valuable)" in text
 
 
 def test_empty_item_sections_are_left_out() -> None:

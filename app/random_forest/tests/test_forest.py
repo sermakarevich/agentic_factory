@@ -6,6 +6,7 @@ from random_forest.contract import (
     Answer,
     Checker,
     Decision,
+    Importance,
     Item,
     MergedItem,
     RandomForestRequest,
@@ -109,7 +110,7 @@ def test_the_forest_counts_its_answers_items_and_spend() -> None:
         answers=[
             Answer(
                 tree=_tree("alpha"),
-                items=[Item(title="t", detail="d")],
+                items=[Item(title="t", detail="d", importance=Importance.important)],
                 spend=Spend(jobs=1, cost_usd=1.0),
             ),
             Answer(tree=_tree("beta"), failure="crashed", spend=Spend(jobs=1, unknown=1)),

@@ -10,6 +10,7 @@ import pytest
 from random_forest.contract import (
     CheckerVote,
     Decision,
+    Importance,
     MergedItem,
     Vote,
     Votes,
@@ -38,14 +39,16 @@ def _vote(
     keep: bool,
     reason: str = "checked it",
     why: WhyRare | None = None,
+    importance: Importance | None = None,
     duplicate_of: str = "",
 ) -> Vote:
-    """One checker's vote on one item: a keep is `easy_to_miss`, a drop is
+    """One checker's vote on one item: a keep is `valuable`, a drop is
     `wrong`, unless a `why` is given."""
     return Vote(
         item=item_id,
         keep=keep,
-        why=why if why is not None else (WhyRare.easy_to_miss if keep else WhyRare.wrong),
+        why=why if why is not None else (WhyRare.valuable if keep else WhyRare.wrong),
+        importance=importance,
         duplicate_of=duplicate_of,
         reason=reason,
     )
@@ -121,7 +124,7 @@ def test_a_checkers_first_vote_on_an_item_counts() -> None:
         {
             "alpha": Votes(
                 votes=[
-                    _vote("I02", keep=True, reason="first"),
+                    _vote("I02", keep=True, importance=Importance.critical, reason="first"),
                     _vote("I02", keep=False, reason="second"),
                 ]
             ),
@@ -134,7 +137,13 @@ def test_a_checkers_first_vote_on_an_item_counts() -> None:
     # vote would have made it dropped
     assert item.decision == Decision.disputed
     assert item.votes == [
-        CheckerVote(model="alpha", keep=True, why=WhyRare.easy_to_miss, reason="first"),
+        CheckerVote(
+            model="alpha",
+            keep=True,
+            why=WhyRare.valuable,
+            importance=Importance.critical,
+            reason="first",
+        ),
         CheckerVote(model="beta", keep=False, why=WhyRare.wrong, reason="checked it"),
     ]
 
@@ -155,14 +164,14 @@ def test_missing_votes_names_the_rare_items_not_voted_on() -> None:
 
 
 def test_a_vote_that_is_not_counted_is_still_not_missing() -> None:
-    # a keep without easy_to_miss is nonsense and not counted, but the
+    # a keep without valuable is nonsense and not counted, but the
     # checker did vote on the item
     nonsense = _vote("I02", keep=True, why=WhyRare.wrong)
 
     assert missing_votes([COMMON, RARE], Votes(votes=[nonsense])) == []
 
 
-def test_a_keep_without_easy_to_miss_is_kept_but_not_counted() -> None:
+def test_a_keep_without_valuable_is_kept_but_not_counted() -> None:
     [item] = decided(
         [RARE],
         {"alpha": Votes(votes=[_vote("I02", keep=True, why=WhyRare.wrong)])},
@@ -176,20 +185,20 @@ def test_a_keep_without_easy_to_miss_is_kept_but_not_counted() -> None:
             keep=True,
             why=WhyRare.wrong,
             reason="checked it",
-            ignored="keep is only with easy_to_miss",
+            ignored="keep is only with valuable",
         )
     ]
 
 
-def test_a_drop_with_easy_to_miss_is_kept_but_not_counted() -> None:
+def test_a_drop_with_valuable_is_kept_but_not_counted() -> None:
     [item] = decided(
         [RARE],
-        {"alpha": Votes(votes=[_vote("I02", keep=False, why=WhyRare.easy_to_miss)])},
+        {"alpha": Votes(votes=[_vote("I02", keep=False, why=WhyRare.valuable)])},
         asked=1,
     )
 
     assert item.decision == Decision.disputed
-    assert item.votes[0].ignored == "drop cannot use easy_to_miss"
+    assert item.votes[0].ignored == "drop cannot use valuable"
 
 
 def test_a_counted_duplicate_names_the_common_item() -> None:

@@ -176,14 +176,27 @@ class Wordings(BaseModel):
     wordings: list[str]
 
 
+class Importance(StrEnum):
+    """How critical an item is to the whole answer, self-estimated by a tree
+    (and by a checker keeping a rare item)."""
+
+    critical = "critical"  # changes the core decision, architecture or conclusion if missed
+    important = "important"  # meaningfully improves the answer and is worth addressing
+    minor = "minor"  # useful detail, edge case or polish
+
+
 class Item(BaseModel):
     """One item one tree states: a short title, what and why with the
-    evidence, and where (a file:line, a url or a section; empty when none).
-    A blank title or detail is refused at submission, by pattern."""
+    evidence or reasoning, where (a file:line, url or section; empty when
+    none), and how critical it is to the whole answer. A blank title or
+    detail is refused at submission, by pattern."""
 
     title: str = Field(pattern=r"\S")
     detail: str = Field(pattern=r"\S")
     where: str = ""
+    importance: Importance = Field(
+        description="How critical this item is to the whole answer: critical, important or minor."
+    )
 
 
 class Items(BaseModel):
@@ -271,11 +284,11 @@ class Grouping(BaseModel):
 class WhyRare(StrEnum):
     """Why an item was rare, as a checker states it."""
 
-    easy_to_miss = "easy_to_miss"  # right, but the other trees overlooked it
-    wrong = "wrong"  # not true
-    out_of_scope = "out_of_scope"  # true, but not what was asked for
+    valuable = "valuable"  # valid, relevant and adds real signal the other trees missed
+    wrong = "wrong"  # factually false or contradicts the evidence
+    out_of_scope = "out_of_scope"  # valid, but not what was asked for
     duplicate = "duplicate"  # a common or other rare item says it already
-    opinion = "opinion"  # a matter of taste
+    weak = "weak"  # trivial, vague or unsupported filler
 
 
 class Vote(BaseModel):
@@ -284,6 +297,11 @@ class Vote(BaseModel):
     item: str = Field(description="The merged item's id (`I01`, ...) voted on.")
     keep: bool
     why: WhyRare
+    importance: Importance | None = Field(
+        default=None,
+        description="How critical the item is to the whole answer; given when `keep` is true, "
+        "null or omitted when `keep` is false.",
+    )
     duplicate_of: str = Field(
         default="",
         description="The id of the item that says it already; only for `duplicate`.",
@@ -304,6 +322,10 @@ class CheckerVote(BaseModel):
     model: str = Field(description="The checker's label (its model's label).")
     keep: bool
     why: WhyRare
+    importance: Importance | None = Field(
+        default=None,
+        description="How critical the checker judged the item when keeping it.",
+    )
     duplicate_of: str = Field(
         default="",
         description="The id this vote says the item duplicates; only for `duplicate`.",
@@ -339,6 +361,11 @@ class MergedItem(BaseModel):
     by_model: dict[str, int] = Field(description="Distinct trees per model label, zeros included.")
     by_wording: dict[int, int] = Field(
         description="Distinct trees per wording number, zeros included."
+    )
+    by_importance: dict[Importance, int] = Field(
+        default_factory=lambda: dict.fromkeys(Importance, 0),
+        description="Distinct trees per importance level, zeros included; a tree listing the "
+        "item twice counts once at its highest importance.",
     )
     rare: bool
     votes: list[CheckerVote] = Field(default_factory=list)

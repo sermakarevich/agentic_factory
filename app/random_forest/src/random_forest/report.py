@@ -9,6 +9,7 @@ from pathlib import Path
 from random_forest.contract import (
     Checker,
     Decision,
+    Importance,
     MergedItem,
     RandomForestOutcome,
     Spend,
@@ -106,11 +107,12 @@ def _size_line(forest: Forest) -> str:
 
 
 def _items_table(forest: Forest) -> str:
-    """A table of all the items: id, title, trees as `6 of 12`, one column
-    per model as `6 of 6` (its answered trees), and the decision."""
+    """A table of all the items: id, title, importance breakdown, trees as
+    `6 of 12`, one column per model as `6 of 6` (its answered trees), and
+    the decision."""
     labels = [model.label for model in forest.request.models]
     totals = _answered_by_model(forest)
-    header = ["id", "title", "trees", *labels, "decision"]
+    header = ["id", "title", "importance", "trees", *labels, "decision"]
     rows = [_row(header), _row(["---"] * len(header))]
     for item in forest.items:
         rows.append(_item_row(forest, item, labels, totals))
@@ -118,16 +120,26 @@ def _items_table(forest: Forest) -> str:
 
 
 def _item_row(forest: Forest, item: MergedItem, labels: list[str], totals: dict[str, int]) -> str:
-    """One table row for an item: its trees of the answered trees, and per
-    model its trees of that model's answered trees."""
+    """One table row for an item: its importance counts, its trees of the
+    answered trees, and per model its trees of that model's answered trees."""
     cells = [
         item.id,
         item.title,
+        _importance_cell(item),
         f"{item.trees} of {forest.answered_trees}",
         *[f"{item.by_model.get(label, 0)} of {totals.get(label, 0)}" for label in labels],
         item.decision.value,
     ]
     return _row(cells)
+
+
+def _importance_cell(item: MergedItem) -> str:
+    """Compact importance distribution for the summary table: `3C 2I 1M`."""
+    return (
+        f"{item.by_importance.get(Importance.critical, 0)}C "
+        f"{item.by_importance.get(Importance.important, 0)}I "
+        f"{item.by_importance.get(Importance.minor, 0)}M"
+    )
 
 
 def _row(cells: list[str]) -> str:
@@ -200,7 +212,13 @@ def _count_lines(forest: Forest, item: MergedItem) -> list[str]:
         f"wording {number} {item.by_wording.get(number, 0)} of {total}"
         for number, total in sorted(by_wording.items())
     )
+    importance_counts = (
+        f"{item.by_importance.get(Importance.critical, 0)} critical, "
+        f"{item.by_importance.get(Importance.important, 0)} important, "
+        f"{item.by_importance.get(Importance.minor, 0)} minor"
+    )
     return [
+        f"- importance: {importance_counts}",
         f"- trees: {item.trees} of {forest.answered_trees}",
         f"- by model: {model_counts or '(none)'}",
         f"- by wording: {wording_counts or '(none)'}",
@@ -208,15 +226,17 @@ def _count_lines(forest: Forest, item: MergedItem) -> list[str]:
 
 
 def _vote_lines(item: MergedItem) -> list[str]:
-    """The item's votes, one line each: checker, keep or drop, why, reason.
-    A counted duplicate vote names what it duplicates; a vote that was not
-    counted ends with why not."""
+    """The item's votes, one line each: checker, keep or drop, why (and
+    importance when kept and stated), reason. A counted duplicate vote names
+    what it duplicates; a vote that was not counted ends with why not."""
     lines = []
     for vote in item.votes:
-        line = (
-            f"- vote {vote.model}: {'keep' if vote.keep else 'drop'}"
-            f" ({vote.why.value}): {vote.reason}"
+        detail = (
+            f"{vote.why.value}, {vote.importance.value}"
+            if vote.keep and vote.importance is not None
+            else vote.why.value
         )
+        line = f"- vote {vote.model}: {'keep' if vote.keep else 'drop'} ({detail}): {vote.reason}"
         if vote.why is WhyRare.duplicate and vote.duplicate_of and not vote.ignored:
             line += f" (duplicate of {vote.duplicate_of})"
         if vote.ignored:

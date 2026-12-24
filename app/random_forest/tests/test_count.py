@@ -8,6 +8,7 @@ from random_forest.contract import (
     Answer,
     Group,
     Grouping,
+    Importance,
     Item,
     Tree,
     model_of,
@@ -27,10 +28,16 @@ def _answer(
     execution: int = 1,
     titles: list[str] | None = None,
     failure: str = "",
+    importance: Importance = Importance.important,
 ) -> Answer:
     """One tree's answer: an item per title, or a failure."""
     items = [
-        Item(title=title, detail=f"detail of {title} in {label}", where=f"{title}.py:1")
+        Item(
+            title=title,
+            detail=f"detail of {title} in {label}",
+            where=f"{title}.py:1",
+            importance=importance,
+        )
         for title in (titles or [])
     ]
     return Answer(tree=_tree(label, wording, execution), items=items, failure=failure)
@@ -57,7 +64,9 @@ def test_detail_and_where_come_from_the_member_with_the_longest_detail() -> None
     answers = [
         Answer(
             tree=_tree("alpha"),
-            items=[Item(title="short", detail="short", where="a.py:1")],
+            items=[
+                Item(title="short", detail="short", where="a.py:1", importance=Importance.minor)
+            ],
         ),
         Answer(
             tree=_tree("beta"),
@@ -66,6 +75,7 @@ def test_detail_and_where_come_from_the_member_with_the_longest_detail() -> None
                     title="long",
                     detail="a much longer detail with the evidence",
                     where="b.py:9",
+                    importance=Importance.critical,
                 )
             ],
         ),
@@ -78,13 +88,52 @@ def test_detail_and_where_come_from_the_member_with_the_longest_detail() -> None
     assert item.title == "Merger title"
     assert item.detail == "a much longer detail with the evidence"
     assert item.where == "b.py:9"
+    assert item.by_importance == {
+        Importance.critical: 1,
+        Importance.important: 0,
+        Importance.minor: 1,
+    }
+
+
+def test_a_tree_listing_an_item_twice_counts_once_at_its_highest_importance() -> None:
+    answers = [
+        Answer(
+            tree=_tree("alpha"),
+            items=[
+                Item(title="first", detail="d1", importance=Importance.minor),
+                Item(title="again", detail="d2", importance=Importance.critical),
+            ],
+        ),
+        Answer(
+            tree=_tree("beta"),
+            items=[Item(title="from beta", detail="d3", importance=Importance.important)],
+        ),
+    ]
+    findings = findings_of(answers)
+    grouping = Grouping(groups=[Group(title="Point", members=["f1", "f2", "f3"])])
+
+    [item] = merged(grouping, findings, answers, rare_share=0.34)
+
+    assert item.trees == 2
+    assert item.by_importance == {
+        Importance.critical: 1,
+        Importance.important: 1,
+        Importance.minor: 0,
+    }
 
 
 def test_a_blank_group_title_takes_the_longest_detail_members_title() -> None:
     answers = [
         Answer(
             tree=_tree("alpha"),
-            items=[Item(title="short title", detail="short", where="a.py:1")],
+            items=[
+                Item(
+                    title="short title",
+                    detail="short",
+                    where="a.py:1",
+                    importance=Importance.important,
+                )
+            ],
         ),
         Answer(
             tree=_tree("beta"),
@@ -93,6 +142,7 @@ def test_a_blank_group_title_takes_the_longest_detail_members_title() -> None:
                     title="the long detail's title",
                     detail="a much longer detail with the evidence",
                     where="b.py:9",
+                    importance=Importance.important,
                 )
             ],
         ),

@@ -3,7 +3,7 @@ more than half of the checkers asked voted keep, and dropped when more than
 half voted drop; anything else (a tie, or too few votes because a checker
 failed or stayed silent) leaves it disputed, for the human. Common items
 are never voted on and stay as they are. A vote that makes no sense — a
-keep without `easy_to_miss`, a drop with it, or a duplicate that names no
+keep without `valuable`, a drop with it, or a duplicate that names no
 common or earlier rare item — is kept on the item but not counted."""
 
 from random_forest.contract import (
@@ -77,6 +77,7 @@ def _checker_vote(
         model=label,
         keep=vote.keep,
         why=vote.why,
+        importance=vote.importance,
         duplicate_of=vote.duplicate_of,
         reason=vote.reason,
         ignored=_ignored_reason(vote, common_ids, rare_ids, position),
@@ -87,13 +88,13 @@ def _ignored_reason(
     vote: Vote, common_ids: set[str], rare_ids: set[str], position: dict[str, int]
 ) -> str:
     """Why this vote is not counted, in one short phrase; empty when it
-    counts. A keep is only with `easy_to_miss`, a drop never with it, and a
+    counts. A keep is only with `valuable`, a drop never with it, and a
     drop as a duplicate only when `duplicate_of` names a common item or a
     rare item listed earlier than the one voted on."""
-    if vote.keep and vote.why is not WhyRare.easy_to_miss:
-        return "keep is only with easy_to_miss"
-    if not vote.keep and vote.why is WhyRare.easy_to_miss:
-        return "drop cannot use easy_to_miss"
+    if vote.keep and vote.why is not WhyRare.valuable:
+        return "keep is only with valuable"
+    if not vote.keep and vote.why is WhyRare.valuable:
+        return "drop cannot use valuable"
     if (
         not vote.keep
         and vote.why is WhyRare.duplicate

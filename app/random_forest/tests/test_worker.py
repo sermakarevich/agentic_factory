@@ -19,8 +19,13 @@ def _record(**overrides: object) -> WorkerRecord:
         "prompt": "Find the bugs in auth.py",
         "output": {
             "items": [
-                {"title": "Bad pipe", "detail": "the pipe is not checked", "where": "auth.py:10"},
-                {"title": "No detail here", "detail": "", "where": ""},
+                {
+                    "title": "Bad pipe",
+                    "detail": "the pipe is not checked",
+                    "where": "auth.py:10",
+                    "importance": "critical",
+                },
+                {"title": "No detail here", "detail": "", "where": "", "importance": "minor"},
             ]
         },
         "report": {
@@ -81,6 +86,7 @@ def test_the_markdown_for_a_tree() -> None:
     assert "## Output" in text
     assert "### Bad pipe" in text
     assert "the pipe is not checked" in text
+    assert "- importance: critical" in text
     assert "- where: auth.py:10" in text
     assert "### No detail here" in text
     assert "## Worker's own report" in text
@@ -98,7 +104,13 @@ def test_the_markdown_for_a_checker_lists_its_votes() -> None:
         name="check/alpha",
         output={
             "votes": [
-                {"item": "I02", "keep": True, "why": "easy_to_miss", "reason": "checked auth.py"},
+                {
+                    "item": "I02",
+                    "keep": True,
+                    "why": "valuable",
+                    "importance": "critical",
+                    "reason": "checked auth.py",
+                },
                 {"item": "I03", "keep": False, "why": "wrong", "reason": "no such code"},
             ]
         },
@@ -107,7 +119,7 @@ def test_the_markdown_for_a_checker_lists_its_votes() -> None:
     text = worker_md(record)
 
     assert "## Output" in text
-    assert "- I02: keep (easy_to_miss): checked auth.py" in text
+    assert "- I02: keep (valuable, critical): checked auth.py" in text
     assert "- I03: drop (wrong): no such code" in text
 
 

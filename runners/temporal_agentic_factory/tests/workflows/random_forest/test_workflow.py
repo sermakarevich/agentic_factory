@@ -47,15 +47,21 @@ from tests.workers import running
 REPORT = JobReport(task="t", done=["the output"], not_done=[], problems=[], verdict=Verdict.DONE)
 
 
-def item(title: str) -> dict[str, str]:
-    return {"title": title, "detail": f"detail of {title}", "where": f"{title}.py:1"}
+def item(title: str, importance: str = "important") -> dict[str, str]:
+    return {
+        "title": title,
+        "detail": f"detail of {title}",
+        "where": f"{title}.py:1",
+        "importance": importance,
+    }
 
 
 def vote(item_id: str, keep: bool) -> dict[str, Any]:
     return {
         "item": item_id,
         "keep": keep,
-        "why": "easy_to_miss" if keep else "wrong",
+        "why": "valuable" if keep else "wrong",
+        "importance": "critical" if keep else None,
         "reason": "checked it",
     }
 

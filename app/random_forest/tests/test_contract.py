@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from random_forest.contract import (
     Group,
+    Importance,
     Item,
     Model,
     RandomForestRequest,
@@ -183,16 +184,30 @@ def test_spend_adds_up() -> None:
     )
 
 
-@pytest.mark.parametrize("fields", [{"title": "  ", "detail": "d"}, {"title": "t", "detail": ""}])
-def test_a_blank_item_title_or_detail_is_refused(fields: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"title": "  ", "detail": "d", "importance": "important"},
+        {"title": "t", "detail": "", "importance": "important"},
+        {"title": "t", "detail": "d"},
+        {"title": "t", "detail": "d", "importance": "huge"},
+    ],
+)
+def test_a_bad_item_title_detail_or_importance_is_refused(fields: dict[str, str]) -> None:
     with pytest.raises(ValidationError):
         Item.model_validate(fields)
+
+
+def test_a_valid_item_accepts_every_importance_level() -> None:
+    for level in Importance:
+        item = Item(title="t", detail="d", importance=level)
+        assert item.importance is level
 
 
 def test_a_blank_vote_reason_is_refused() -> None:
     with pytest.raises(ValidationError):
         Vote.model_validate(
-            {"item": "I02", "keep": True, "why": WhyRare.easy_to_miss.value, "reason": " "}
+            {"item": "I02", "keep": True, "why": WhyRare.valuable.value, "reason": " "}
         )
 
 
