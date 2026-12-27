@@ -7,6 +7,8 @@ OpenCode, Codex, agy (Antigravity) — runs on its own Temporal task queue with
 its own worker and concurrency limit. Job records live in Postgres; workflow
 history lives in the Temporal dev server.
 
+[![Agentic factory in four levels: the harnesses with their own commands, the shared abstractions they map onto, the steps of a job, and the workflow patterns built from jobs](docs/images/agentic_factory.png)](docs/images/agentic_factory.png)
+
 Concepts and decisions: [docs/DESIGN.md](docs/DESIGN.md).
 Codebase layout: [docs/CODEBASE.md](docs/CODEBASE.md).
 
