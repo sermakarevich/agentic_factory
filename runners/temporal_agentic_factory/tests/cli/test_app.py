@@ -137,7 +137,7 @@ def test_run_refuses_a_provider_with_no_settings_table(monkeypatch: pytest.Monke
     result = CliRunner().invoke(app, ["run", "job", "hi", "--provider", "codex", "--detach"])
     assert result.exit_code == 1
     assert "provider 'codex' has no [providers.codex] table" in result.output
-    assert "configured: agy, claude, opencode" in result.output
+    assert "configured: agy, claude, opencode, pi" in result.output
 
 
 def test_codex_refuses_an_explicit_tool_allow_list(monkeypatch: pytest.MonkeyPatch) -> None:

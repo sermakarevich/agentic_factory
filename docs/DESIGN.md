@@ -9,7 +9,7 @@ that drives coder CLIs, the abstractions below, and the artifacts.
 | # | Name | Meaning | Temporal shape |
 |---|------|---------|----------------|
 | 0 | **step** | one request to a model outside a coder: the **llm step** sends one prompt (no tools, no session) and gets text or a JSON object back over the coder CLIs' subscriptions; the **judge step** asks typed questions over a state and gets probabilities back (needs an API key) | short activity |
-| 1 | **job** | one headless harness run (`claude -p`, `codex`, `opencode`, `agy`); cheap tokens via subscription | long activity with heartbeats |
+| 1 | **job** | one headless harness run (`claude -p`, `codex`, `opencode`, `agy`, `pi`); cheap tokens via subscription | long activity with heartbeats |
 | 2 | **workflow** | jobs and steps composed: a job, a step that shapes its output, another job; Python around them (worktree, bead status); static or dynamic fan-out | workflow made of activities |
 | 4 | **watcher** | monitors a state (beads, X) and starts workflows | long-running workflow with a timer loop; deterministic run ids |
 | 5 | **schedule** | starts a workflow on cron | Temporal Schedule |
@@ -57,7 +57,7 @@ watcher, or by a schedule.
 
 Lives in `agentic_factory/tokens.py`, `event.py`, `failure.py` (shared with calls) and `job/` (contract, coders, and the loop that runs one). Engine-agnostic.
 
-- `Job` — what to run: provider (the harness: claude, opencode, codex, agy), model, `name` (what the job is
+- `Job` — what to run: provider (the harness: claude, opencode, codex, agy, pi), model, `name` (what the job is
   for, in a word or two; labels its activities in the UI and its failure), prompt, workdir, tools,
   timeout_sec, stall_sec, context_limit_tokens, `session_id` (session of an earlier try)
   and `session_tokens` (its last known context size).
@@ -210,9 +210,52 @@ subscription; the default is `gemini-4-neon-high`. Measured on 1.6.2:
   background: the turn goes on and the command's result comes later.
 - There is no tool allow-list flag: a job with `--tools` is refused, as for
   Codex.
+- The shell is sandboxed by default, in print mode too, sandbox-exec style:
+  it refuses CLIs such as `ai` and `af` (`zsh:1: operation not permitted: ai`)
+  and writes outside the workdir. Print mode's `run_command` has no
+  `BypassSandbox` argument (the terminal UI's per-command bypass), so the
+  sandbox is lifted only by the run's flags: `--dangerously-skip-permissions`
+  and `--mode auto`, both named in `command` and `compact_command`. Neither
+  the permissions allow-list nor `enableTerminalSandbox` in settings lifts
+  it in print mode (measured Dec 28, 2026). In the owner's interactive
+  sessions the same block shows until the model retries a command with
+  `BypassSandbox: true` and the owner approves it.
 - A quota error becomes `RateLimited` when it says when the limit lifts,
   else `ProviderError`. No real one has been seen yet; the wording is taken
   from other versions.
+
+### pi
+
+`pi` (pi coding agent) runs any of its providers' models on the owner's own
+pi auth (`~/.pi/agent`); the default is `opencode-go/muse-ember-1.1`, named
+`provider/id` as pi's `--model` takes it. Measured on pi 1.12.0:
+
+- `-p --mode json` prints one JSON object per line: a `session` header, then
+  `message_end` per finished message. An assistant message is one `ai`
+  event (text blocks, `toolCall` blocks, usage with cost per turn), a
+  `toolResult` message one `tool` event — `tool_execution_*` repeats the
+  same outcomes, so it is ignored rather than counted twice.
+- `agent_end` does not finish a run: pi may auto-retry or compact-and-retry
+  after it. `agent_settled` does, and carries `finished` with the totals
+  summed over the run's turns. A run that ends without it is a crash.
+- pi retries a failed turn itself three times and still exits 0, so the
+  harness raises on the turn: `error`/`aborted` stop reasons become
+  `ProviderError`, `length` becomes `ContextPressure`. A bad model then
+  fails in seconds, not after pi's own retries.
+- `--session-id <id>` creates the session with our id or resumes it, as for
+  claude: no session is made ahead. The prompt goes last, after `--`, so a
+  prompt starting with `-` or `/` is a task, never an option or a command.
+- `/compact` as a `-p` prompt compacts nothing: pi sends it to the model as
+  plain text. Compaction before a resume is the RPC bridge
+  (`job/coders/pi/bridge.py`, as Codex's): one `compact` command over
+  `pi --mode rpc` in the workdir. Mid-run pi compacts by itself near the
+  model's own limit; its `compaction_end` becomes a `compaction` event and
+  the summary's usage joins the totals.
+- `--tools` is a real allow-list of tool names (pi's own: `read`, `bash`,
+  `edit`, `write`, ...), so a job's list is enforced. It cannot allow only
+  the submit command — pi names tools, not commands — so `bash` is added to
+  a restricted list whole (`tools_with_command`), where claude allows
+  `Bash(<af> output submit:*)`.
 
 ## Continuation
 
@@ -275,6 +318,10 @@ Per coder, checked live:
   rejected: inserting a row with our id into the `session_v2` table of
   `~/.local/share/opencode/opencode.db` also works but writes into a
   private, versioned store whose rows must match the project.
+- pi `--session-id <id>` opens the current directory's session with that id
+  or creates it (a warning on stderr, exit 0), so the id is ours as for
+  claude and no session is made ahead. Sessions are scoped by directory,
+  so a resume must run in the job's workdir, which every try does.
 
 Decision Sep 2026: there is no "worker" in the app. A first cut had a
 `worker/` package (definitions with before and after step lists, a state
@@ -480,6 +527,14 @@ it compacts:
   `environment` sets to `compact_at_tokens`; the stream shows it as a
   `checkpoint`, a `compaction` event here. `compact_command` is
   `agy --conversation <id> -p /compact` with the job's model.
+- pi: cannot be told during a run and has no threshold flag; it compacts by
+  itself near the model's own limit (settings `compaction.reserveTokens`
+  below the context window), shown as a `compaction` event here.
+  `compact_command` is the RPC bridge (`pi --mode rpc`, one `compact`
+  command), used before a resume only — `/compact` as a `-p` prompt is
+  plain text to the model and compacts nothing (measured on 1.12.0: a
+  ~147k-token session compacted through the bridge read ~38k on the next
+  turn).
 - On a resume, the engine compacts first when the session's last known
   context (`Job.session_tokens`, from the heartbeat) is at or above the
   threshold. A small session resumes at no extra cost.

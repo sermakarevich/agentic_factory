@@ -3,7 +3,7 @@
 Factory for headless coding agents on Temporal: durable `job`, `llm` and
 `judge` steps, composed into workflows (distill, research, tutorial,
 write_article, autocode, random_forest). Each coder harness — Claude Code,
-OpenCode, Codex, agy (Antigravity) — runs on its own Temporal task queue with
+OpenCode, Codex, agy (Antigravity), pi — runs on its own Temporal task queue with
 its own worker and concurrency limit. Job records live in Postgres; workflow
 history lives in the Temporal dev server.
 
@@ -20,7 +20,7 @@ Codebase layout: [docs/CODEBASE.md](docs/CODEBASE.md).
 - The `temporal` CLI — install with `just temporal-install`, or start the dev
   server with `just temporal` after installing it by hand.
 - At least one coder CLI, installed and authenticated, for each provider you
-  enable: `claude`, `opencode`, `codex`, `agy`. Workers run the CLI as the
+  enable: `claude`, `opencode`, `codex`, `agy`, `pi`. Workers run the CLI as the
   logged-in user, so its auth store must be reachable by the worker process.
 - Optional, in `.env` (see `.env.example`): `OPENCODE_API_KEY` for plain llm
   calls, `TYPESAFE_API_KEY` for judge steps.
@@ -51,14 +51,15 @@ Defaults worth knowing:
   `AF_STORE__URL=postgresql+asyncpg://factory:factory@127.0.0.1:5433/factory`
   — or change the compose port mapping to 5432 and keep the shipped default URL.
 - **Providers = coder workers.** `runners/temporal_agentic_factory` ships
-  `[providers.claude]` (2), `[providers.opencode]` (5) and `[providers.agy]`
-  (2), each with `max_concurrent`. The CLI refuses a provider with no
-  `[providers.<name>]` table, and only `factory coders` polls its queue.
+  `[providers.claude]` (2), `[providers.opencode]` (5), `[providers.agy]`
+  (2) and `[providers.pi]` (2), each with `max_concurrent`. The CLI refuses a
+  provider with no `[providers.<name>]` table, and only `factory coders` polls its queue.
   Enable Codex the same way in that package's `settings.local.toml`:
   `[providers.codex] max_concurrent = 1`.
 - **Default models** live in `[harness.<name>] default_model` in
   `app/agentic_factory` settings (opencode: `opencode-go/muse-ember-1.1`,
-  claude: `sonnet`, agy: `gemini-4-neon-high`, codex: the CLI's own default).
+  claude: `sonnet`, agy: `gemini-4-neon-high`, codex: the CLI's own default,
+  pi: `opencode-go/muse-ember-1.1`).
   A job's `--model` overrides them; agy only accepts its own model names.
 
 ## Run
@@ -106,7 +107,7 @@ the same recipes scoped to that package.
 
 ## Layout and data
 
-- `app/agentic_factory` — the job/step domain (harnesses under `job/coders/`: `claude/`, `opencode/`, `codex/`, `agy/`); other `app/*` packages are one application per workflow.
+- `app/agentic_factory` — the job/step domain (harnesses under `job/coders/`: `claude/`, `opencode/`, `codex/`, `agy/`, `pi/`); other `app/*` packages are one application per workflow.
 - `runners/temporal_agentic_factory` — Temporal binding and the `factory`/`af` CLI.
 - `common/` — `factory_settings` (shared settings) and `factory_store` (Postgres schema/API).
 - State: Temporal history in `~/.local/share/agentic_factory/temporal.db`;

@@ -15,6 +15,9 @@ max_concurrent = 5   # opencode coder runs at once on this machine
 [providers.agy]
 max_concurrent = 2   # agy coder runs at once on this machine
 
+[providers.pi]
+max_concurrent = 2   # pi coder runs at once on this machine
+
 # Enable Codex in settings.local.toml on a host that runs both worker roles:
 # [providers.codex]
 # max_concurrent = 1

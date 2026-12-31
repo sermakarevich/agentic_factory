@@ -64,11 +64,22 @@ class AgyHarness(Harness):
         """`--no-server` because the shared server belongs to the owner's own
         sessions and does not have the job's environment (the job's submit
         command needs it). `--disable-slash-commands` so that a task starting
-        with `/` is a task and not a command. The prompt goes last."""
+        with `/` is a task and not a command. The prompt goes last.
+
+        `--dangerously-skip-permissions` and `--mode auto` turn agy's terminal
+        sandbox off. In print mode the shell is sandboxed by default and its
+        `run_command` has no `BypassSandbox` argument (that is the terminal
+        UI's), so the sandbox cannot be lifted per command: it denies the
+        exec of CLIs such as `ai` and `af` (`operation not permitted: ai`)
+        and every write outside the workdir. A headless job has nobody to
+        approve a bypass, so both switches are named here rather than the
+        sandbox being off only as skip-permissions' side effect."""
         argv = [
             "agy",
             "--no-server",
             "--dangerously-skip-permissions",
+            "--mode",
+            "auto",
             "--output-format",
             "stream-json",
             "--model",
@@ -116,6 +127,8 @@ class AgyHarness(Harness):
             "agy",
             "--no-server",
             "--dangerously-skip-permissions",
+            "--mode",
+            "auto",
             "--output-format",
             "stream-json",
             "--model",

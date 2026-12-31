@@ -4,7 +4,7 @@
 #   - a .env file in the repo root, read on start.
 
 [job]
-provider = "opencode"         # the harness that runs it: claude | opencode | codex | agy
+provider = "opencode"         # the harness that runs it: claude | opencode | codex | agy | pi
 timeout_sec = 3600
 stall_sec = 600               # no output for this long = kill
 exit_wait_sec = 30            # how long a coder may take to exit after its output closed, or after a kill
@@ -28,6 +28,9 @@ default_model = ""  # empty uses the Codex worker's configured model
 
 [harness.agy]
 default_model = "gemini-4-neon-high"
+
+[harness.pi]
+default_model = "opencode-go/muse-ember-1.1"  # pi model pattern: provider/id
 
 [step.judge]
 provider = "typesafe"         # which judge answers: typesafe

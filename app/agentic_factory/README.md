@@ -1,6 +1,6 @@
 # agentic_factory app — job, llm and judge core
 
-The core domain: one headless coder run (the job), the llm step (one prompt to a model) and the judge step (typed questions, scored answers). Harnesses per coder CLI live under `job/coders/` (`claude/`, `opencode/`, `codex/`, `agy/`); this package owns sessions, submission, usage, the ledger and the callbacks every run reports through.
+The core domain: one headless coder run (the job), the llm step (one prompt to a model) and the judge step (typed questions, scored answers). Harnesses per coder CLI live under `job/coders/` (`claude/`, `opencode/`, `codex/`, `agy/`, `pi/`); this package owns sessions, submission, usage, the ledger and the callbacks every run reports through.
 
 Workflow: `runners/temporal_agentic_factory/src/temporal_agentic_factory/workflows/job/`, `workflows/llm/` and `workflows/judge/` in the runner package; start a job with `af run job "<prompt>"` (see the root README). The mermaid below is the job workflow; the llm and judge steps are single activities of the same shape (call → result/failure), composed inside other workflows.
 

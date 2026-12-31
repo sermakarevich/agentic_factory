@@ -17,6 +17,10 @@ def test_agy_is_among_the_providers() -> None:
     assert "agy" in settings.providers
 
 
+def test_pi_is_among_the_providers() -> None:
+    assert "pi" in settings.providers
+
+
 async def test_one_worker_per_provider_on_its_queue_with_its_limit() -> None:
     providers = {
         "claude": ProviderSettings(max_concurrent=1),

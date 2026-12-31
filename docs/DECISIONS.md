@@ -143,6 +143,15 @@ queues.
   conversation: a second try that read 2,360 tokens was reported as 20,009.
 - **Compaction names the model.** Without it agy compacted a Gemini
   conversation with the owner's default model, another company's.
+- **Runs unsandboxed, by flag.** agy's sandboxed shell refused `ai`
+  (`operation not permitted: ai`) in the owner's interactive sessions (Dec
+  2026, four conversations), and print mode's `run_command` has no
+  `BypassSandbox` argument to lift it per command. Factory runs already
+  carried `--dangerously-skip-permissions`, which lifts the sandbox as a
+  side effect (no factory job ever hit the block); `--mode auto` is now
+  named beside it, verified live to lift the sandbox on its own. Rejected:
+  the settings permissions allow-list and `enableTerminalSandbox`, neither
+  of which lifted the print-mode sandbox when measured.
 - **A kill asks first** (SIGTERM, a few seconds, then SIGKILL), for every
   coder. agy runs shell commands in a process group of their own: after a
   bare SIGKILL a `sleep 173` lived on; after SIGTERM agy had stopped it and
@@ -154,6 +163,46 @@ queues.
   try in the same conversation. The coder is alive as long as it writes
   lines, which is also what the engine's stall limit counts. Rejected: a
   longer heartbeat limit (a dead runner would be noticed later).
+
+### pi: the pi coding agent harness
+
+- **Chosen** (2026-12-31). A harness over `pi -p --mode json`, like claude's.
+  pi's stream is one finished message per `message_end`, so nothing is
+  buffered: the assistant message is the `ai` event and the `toolResult`
+  message the `tool` event. Rejected: RPC mode for the run itself — it is a
+  long-lived bidirectional protocol needing a bridge process per run (as
+  Codex's), and the JSON stream already carries turns, tools, usage, cost
+  and compaction.
+- **Finished is `agent_settled`, not `agent_end`.** `agent_end` closes one
+  low-level run that pi's automatic retry or compaction recovery may still
+  follow; only `agent_settled` means pi will not continue. Totals are
+  summed from the turns, like agy's steps: `agent_end.messages` would
+  recount a resumed session's earlier turns.
+- **The harness raises on a failed turn.** pi retries a failed turn three
+  times itself and exits 0 even when every attempt fails (a bad model
+  measured: four `error` turns, exit 0). So `error`/`aborted` stops raise
+  `ProviderError` and `length` raises `ContextPressure` on the first turn;
+  the factory's retry owns the backoff from there.
+- **`/compact` as a prompt is not compaction.** Measured on pi 1.12.0: in
+  `-p` mode pi sends `/compact` to the model as a user message and the
+  model merely narrates a summary; no compaction entry is written. The
+  `compact_command` is therefore a small RPC bridge (`pi --mode rpc`, one
+  `compact` command, exit code reporting pi's answer), as Codex's bridge
+  compacts over its app-server. Verified live: a ~147k-token session
+  compacted through it and read ~38k tokens on the next turn. Rejected:
+  writing pi's `compaction.reserveTokens` into the owner's
+  `~/.pi/agent/settings.json` to move its automatic threshold to the
+  factory's — a harness must not rewrite the owner's global pi config.
+- **The session id is ours.** `--session-id` creates or resumes, so no
+  session command is needed, as for claude. Rejected: `--session <id>`,
+  which must name an existing session and offers a fork for another
+  directory's — every try already runs in the job's workdir.
+- **Tools are enforced, submit is blunt.** `--tools` takes pi tool names,
+  so a job's allow-list holds; but it cannot scope `bash` to the submit
+  command, so `bash` joins a restricted list whole (claude scopes
+  `Bash(<af> output submit:*)`). Rejected: refusing `--tools` as agy and
+  Codex do — pi can enforce the list, and a refused submit command would
+  fail every restricted job anyway.
 
 ### Persistence: one row per event in Postgres
 
